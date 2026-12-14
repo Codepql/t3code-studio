@@ -51,7 +51,7 @@ function evaluate(socket, expression) {
   });
 }
 
-export function buildEnhanceExpression(resources, dictionary) {
+export function buildEnhanceExpression(resources, dictionary, updater = null) {
   let nativeSettings = {};
   let taskAssets = null;
   let knownUsageBuild = false;
@@ -92,7 +92,7 @@ export function buildEnhanceExpression(resources, dictionary) {
     })();
     const taskBoard = assets ? (${createTaskBoard})(loadClient, (${readTaskRows})) : null;
     const insightsBoard = assets ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
-    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)});
+    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)});
     const disposeReplies = (${mountReplyUsage})(element => (${readReplyUsage})(element, (${readCompletedTurn})));
     return () => { disposeReplies(); disposeDashboard(); };
   }`;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { archive, localizeArchive, PATCH_MARKER, sha } from './lib.mjs';
 import { buildEnhanceExpression, packageVersion } from '../enhance/index.mjs';
+import { serveUpdates, updaterConfig } from './updater.mjs';
 import { detectInstallDir, ensureClosed, resourcesDir, signatureWarning } from './platform.mjs';
 
 // Electron normally exposes .asar paths as virtual directories. We must read
@@ -10,7 +11,7 @@ import { detectInstallDir, ensureClosed, resourcesDir, signatureWarning } from '
 if (process.versions.electron) process.noAsar = true;
 
 const home = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-let mode = process.argv[2] || 'status';
+const mode = process.argv[2] || 'status';
 const installDir = detectInstallDir(process.argv[3]);
 if (!installDir) throw Error('未找到 T3 Code 安装目录，请使用 --install-dir <安装目录>（直接运行 patch.mjs 时传入第 3 个参数），或设置 T3ZH_INSTALL_DIR。');
 const resources = resourcesDir(installDir);
@@ -33,11 +34,19 @@ const enhanceFiles = [
 ];
 const rulesSha256 = sha(Buffer.concat([
   Buffer.from(packageVersion),
+  fs.readFileSync(path.join(home, 'src', 'core', 'updater.mjs')),
   fs.readFileSync(path.join(home, 'src', 'core', 'lib.mjs')),
   ...enhanceFiles.map(name => fs.readFileSync(path.join(home, 'src', 'enhance', name))),
   Buffer.from(JSON.stringify(rules.literalOverrides)), Buffer.from(JSON.stringify(rules.displayMaps)), Buffer.from(JSON.stringify(rules.formatters)), Buffer.from(JSON.stringify(rules.contextTranslations))
 ]));
-const readState = () => fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : null;
+function readState(currentHash) {
+  if (!fs.existsSync(stateFile)) return null;
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  // If interrupted between preparing the record and swapping the archive,
+  // select the record matching the bytes that are actually installed.
+  if (state.status === 'prepared' && state.previous?.patchedSha256 === currentHash) return state.previous;
+  return state;
+}
 const atomicJson = (file, value) => {
   fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 2) + '\n', { flag: 'w' });
   fs.renameSync(file + '.tmp', file);
@@ -57,6 +66,13 @@ function backupPath(hash) {
   if (!/^[a-f0-9]{64}$/.test(hash)) throw Error('备份哈希格式无效，已停止。');
   return path.join(dataRoot, 'backups', hash + '.server.asar');
 }
+function removeHelper(name) {
+  if (!/^update-[\da-f]{64}\.mjs$/.test(name)) return;
+  const file = path.join(dataRoot, name);
+  try {
+    if (fs.existsSync(file) && name === 'update-' + sha(fs.readFileSync(file)) + '.mjs') fs.unlinkSync(file);
+  } catch { console.warn('旧更新助手暂时被占用，已保留。'); }
+}
 function swap(buffer, expectedCurrentHash) {
   // Same-directory rename replaces the archive without an interval where it is absent.
   const temp = target + '.t3zh-' + process.pid + '.tmp';
@@ -75,20 +91,16 @@ try {
   if (!fs.existsSync(target)) throw Error('未找到 T3 Code 资源：' + target);
   const warning = signatureWarning();
   if (warning && mode !== 'status') console.warn('提示：' + warning);
-  let original = fs.readFileSync(target), currentHash = sha(original), state = readState();
+  let original = fs.readFileSync(target);
+  const currentHash = sha(original);
+  const state = readState(currentHash);
   const patchedByUs = () => state && currentHash === state.patchedSha256;
-  if (mode === 'upgrade') {
-    if (patchedByUs()) {
-      checkStateTarget(state);
-      ensureClosed(installDir);
-      const backup = fs.readFileSync(backupPath(state.originalSha256));
-      if (sha(backup) !== state.originalSha256) throw Error('备份校验失败，未执行升级。');
-      swap(backup, currentHash);
-      atomicJson(stateFile, { ...state, status: 'restored-for-upgrade', restoredAt: new Date().toISOString() });
-      original = fs.readFileSync(target);
-      currentHash = sha(original);
-    }
-    mode = 'apply';
+  if (mode === 'upgrade' && patchedByUs()) {
+    checkStateTarget(state);
+    ensureClosed(installDir);
+    const backup = fs.readFileSync(backupPath(state.originalSha256));
+    if (sha(backup) !== state.originalSha256) throw Error('备份校验失败，未执行升级。');
+    original = backup;
   }
   const { version, commit } = appVersion();
   if (mode === 'status') {
@@ -108,17 +120,26 @@ try {
       if (sha(backup) !== state.originalSha256) throw Error('备份校验失败，未执行恢复。');
       swap(backup, currentHash);
       atomicJson(stateFile, { ...state, status: 'restored', restoredAt: new Date().toISOString() });
+      removeHelper(state.helper);
       console.log('已恢复原始英文资源，SHA256 与安装前完全一致。现在可以正常启动 T3 Code。');
     }
-  } else if (patchedByUs()) {
+  } else if (patchedByUs() && mode !== 'upgrade') {
     checkStateTarget(state);
     if (state.dictionarySha256 !== dictionarySha256 || state.rulesSha256 !== rulesSha256) throw Error('词典或翻译规则已更改，请运行 upgrade 重新汉化。');
     console.log('此中文补丁已安装，无需重复操作。');
   } else {
     // Never back up an already-patched archive as if it were the English original.
     if (original.includes(PATCH_MARKER)) throw Error('资源已含有中文补丁，但没有匹配的安装记录，未做修改。请重新安装 T3 Code 后再汉化。');
-    const enhanceScript = buildEnhanceExpression(original, rules.dict);
-    const result = localizeArchive(original, { ...rules, enhanceScript });
+    const desktop = archive(original).entries.some(item =>
+      item.path === 'apps/server/dist/bin.mjs' && !item.entry.unpacked && !item.entry.link);
+    const updater = desktop ? updaterConfig(installDir, dataRoot, packageVersion) : null;
+    const enhanceScript = buildEnhanceExpression(original, rules.dict,
+      updater && { port: updater.port, token: updater.token });
+    const updateScript = updater && `(${serveUpdates})(${JSON.stringify(updater)}).catch(() => {})`;
+    const result = localizeArchive(original, { ...rules, enhanceScript, updateScript });
+    if (mode === 'upgrade' && state?.helper && patchedByUs() && !result.dashboardInjected) {
+      throw Error('新版仪表盘无法挂载，已保留当前补丁。');
+    }
     for (const item of result.nativeWarnings) console.warn('原生消息规则跳过 ' + path.basename(item.path) + '：' + item.reason);
     if (!result.patched) throw Error('没有匹配到可翻译的界面文字，未做修改。');
     const patchedSha256 = sha(result.patched);
@@ -129,21 +150,30 @@ try {
       console.log(`已接入 ${result.nativeMessageCount} 条中文消息${rich}，支持默认英语模式。`);
     }
     if (result.skipped.length) console.log(`另有 ${result.skipped.length} 个文件无法处理，已保持原样：` + result.skipped.map(s => path.basename(s.path)).join('、'));
-    if (mode === 'apply') {
+    if (mode === 'apply' || mode === 'upgrade') {
       ensureClosed(installDir);
-      const backup = backupPath(currentHash);
+      const originalSha256 = sha(original);
+      const backup = backupPath(originalSha256);
       fs.mkdirSync(path.dirname(backup), { recursive: true });
+      const helper = updater && result.dashboardInjected ? path.basename(updater.helper) : null;
+      if (helper) {
+        const temp = updater.helper + '.' + process.pid + '.tmp';
+        fs.copyFileSync(path.join(home, 'src/core/updater.mjs'), temp, fs.constants.COPYFILE_EXCL);
+        fs.renameSync(temp, updater.helper);
+      }
       if (!fs.existsSync(backup)) fs.writeFileSync(backup, original, { flag: 'wx' });
-      if (sha(fs.readFileSync(backup)) !== currentHash) throw Error('原始备份校验失败。');
+      if (sha(fs.readFileSync(backup)) !== originalSha256) throw Error('原始备份校验失败。');
       // Persist recovery information BEFORE touching installed resources.
       const record = {
         status: 'prepared', version, commit, target,
-        originalSha256: currentHash, patchedSha256, dictionarySha256, rulesSha256,
+        originalSha256, patchedSha256, dictionarySha256, rulesSha256, packageVersion, helper,
         fileCount: result.fileCount, replacementCount: result.count, nativeMessageCount: result.nativeMessageCount || 0, preparedAt: new Date().toISOString()
       };
-      atomicJson(stateFile, record);
+      atomicJson(stateFile, patchedByUs() ? { ...record, previous: state } : record);
       swap(result.patched, currentHash);
       atomicJson(stateFile, { ...record, status: 'applied', appliedAt: new Date().toISOString() });
+      if (state?.helper !== helper) removeHelper(state?.helper);
+      if (helper) console.log('已启用 Windows 汉化包一键更新助手。');
       console.log('中文补丁已安装。现在可以从原来的快捷方式正常启动 T3 Code。\n备份和状态目录：' + dataRoot);
       console.log(process.env.T3ZH_CLI === '1'
         ? '恢复命令：t3code-zh-cn restore --install-dir ' + JSON.stringify(installDir) + ' --data-dir ' + JSON.stringify(dataRoot) + '\n未全局安装时：npx t3code-zh-cn@latest restore（使用相同的 --install-dir 和 --data-dir）。'

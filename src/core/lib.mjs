@@ -518,6 +518,14 @@ export function localizeArchive(buffer, rules) {
       }
     }
   }
+  if (dashboardInjected && rules.updateScript) {
+    const backend = 'apps/server/dist/bin.mjs';
+    const source = a.read(backend).toString('utf8');
+    const offset = source.startsWith('#!') ? source.indexOf('\n') + 1 : 0;
+    const updated = source.slice(0, offset) + rules.updateScript + ';\n' + source.slice(offset);
+    parser.parse(updated, { sourceType: 'module' });
+    replacements.set(backend, Buffer.from(updated));
+  }
   const stats = { fileCount: replacements.size, count, skipped, nativeWarnings, nativeMessageCount, nativeRichTextCount, nativeCovered, dashboardInjected };
   if (!replacements.size) return { patched: null, ...stats };
   const patched = rebuild(buffer, replacements), verified = archive(patched);

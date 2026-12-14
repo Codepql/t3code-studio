@@ -59,6 +59,7 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   fs.mkdirSync(path.join(tool, 'data'), { recursive: true });
   fs.mkdirSync(path.join(install, 'resources'), { recursive: true });
   const shipped = [
+    'src/core/updater.mjs',
     'package.json',
     'src/core/patch.mjs', 'src/core/lib.mjs', 'vendor/babel-parser.cjs',
     'src/enhance/index.mjs', 'src/enhance/overlay.mjs', 'src/enhance/session-data.mjs', 'src/enhance/session-view.mjs',
@@ -80,6 +81,7 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   const assets = 'apps/server/dist/client/assets/';
   const source = 'const ui = {title: "Hello"};';
   const original = asar({
+    'apps/server/dist/bin.mjs': '#!/usr/bin/env node\nexport {};',
     'apps/server/dist/client/index.html': '<script type="module" src="/assets/index-AbCd1234.js"></script>',
     [assets + 'index-AbCd1234.js']: 'console.log("boot");\n//# sourceMappingURL=index-AbCd1234.js.map',
     [assets + 'ui-AbCd1234.js']: source,
@@ -103,6 +105,12 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   assert.equal(fs.existsSync(data), false);
   assert.match(success('apply'), /t3code-zh-cn restore/);
   const patched = fs.readFileSync(target);
+  if (process.platform === 'win32' && fs.existsSync(path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'))) {
+    const { helper } = JSON.parse(fs.readFileSync(path.join(data, 'state.json')));
+    assert.equal(helper, 'update-' + sha(fs.readFileSync(path.join(data, helper))) + '.mjs');
+    assert.ok(patched.includes('serveUpdates'));
+    assert.ok(patched.includes('更新并重启'));
+  }
   assert.notDeepEqual(patched, original);
   assert.equal(fs.existsSync(path.join(tool, 'state.json')), false);
   assert.match(success('status'), /已安装中文补丁/);
@@ -110,10 +118,18 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   assert.deepEqual(fs.readFileSync(target), patched);
   json('zh-CN.json', { Hello: '您好' });
   assert.equal(invoke('apply').status, 1);
+  const savedPlatform = fs.readFileSync(path.join(tool, 'src/core/platform.mjs'), 'utf8');
+  fs.writeFileSync(path.join(tool, 'src/core/platform.mjs'), 'let checks = 0;\n' +
+    savedPlatform.replace('ensureClosed = () => {};', 'ensureClosed = () => { if (++checks === 3) throw Error("busy"); };'));
+  assert.equal(invoke('upgrade').status, 1);
+  assert.deepEqual(fs.readFileSync(target), patched);
+  assert.match(success('status'), /已安装中文补丁/);
+  fs.writeFileSync(path.join(tool, 'src/core/platform.mjs'), savedPlatform);
   success('upgrade');
   assert.notDeepEqual(fs.readFileSync(target), patched);
   success('restore');
   assert.deepEqual(fs.readFileSync(target), original);
+  assert.equal(fs.readdirSync(data).some(file => file.startsWith('update-')), false);
   success('restore');
   success('apply');
   fs.writeFileSync(target, 'updated by app installer');
@@ -139,6 +155,7 @@ test('any T3 Code build is localized: known text translated, unknown text kept i
   fs.mkdirSync(path.join(tool, 'data'), { recursive: true });
   fs.mkdirSync(path.join(install, 'resources'), { recursive: true });
   const shipped = [
+    'src/core/updater.mjs',
     'package.json',
     'src/core/patch.mjs', 'src/core/lib.mjs', 'vendor/babel-parser.cjs',
     'src/enhance/index.mjs', 'src/enhance/overlay.mjs', 'src/enhance/session-data.mjs', 'src/enhance/session-view.mjs',

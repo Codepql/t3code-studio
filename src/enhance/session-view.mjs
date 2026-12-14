@@ -1,5 +1,5 @@
 // Runs in the desktop renderer. Only the adapter supplies data to this view.
-export function mountSessionDashboard(readUsage, readActivity, taskBoard, translation, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion) {
+export function mountSessionDashboard(readUsage, readActivity, taskBoard, translation, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion, updater = null) {
   const composerSelector = '[data-chat-composer-form="true"]';
   const controlsSelector = '[data-chat-composer-resting-controls], [data-chat-composer-footer-controls]';
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -278,9 +278,46 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   changelog.rel = 'noopener noreferrer';
   const copy = make('button', '复制升级命令', 'entry');
   copy.type = 'button';
+  const install = make('button', '更新并重启', 'entry install');
+  install.type = 'button';
+  const canInstall = updater && location.protocol === 't3code:' && location.host === 'app';
+  install.hidden = !canInstall;
+  copy.hidden = Boolean(canInstall);
+  let latestVersion, installing = false, closeTimer;
+  install.addEventListener('click', async event => {
+    if (!event.isTrusted || !canInstall || installing || request || release.hidden) return;
+    installing = true;
+    install.disabled = check.disabled = true;
+    install.textContent = '正在下载…';
+    message.textContent = '校验通过后将自动重启 T3 Code。';
+    position();
+    function reset(text) {
+      installing = false;
+      install.disabled = check.disabled = false;
+      install.textContent = '重试更新';
+      message.textContent = text;
+      copy.hidden = false;
+      position();
+    }
+    try {
+      const response = await fetch('http://127.0.0.1:' + updater.port + '/update', {
+        method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+        headers: { 'X-T3ZH-Key': updater.token, 'X-T3ZH-Version': latestVersion },
+        signal: AbortSignal.timeout(135000),
+      });
+      if (!response.ok || await response.text() !== 'ready') throw Error();
+      if (!panelHost.isConnected) return;
+      install.textContent = '等待退出…';
+      message.textContent = '下载完成，请允许 T3 Code 正常退出。';
+      closeTimer = setTimeout(() => reset('窗口未关闭，更新已超时。'), 61000);
+      window.close();
+    } catch {
+      reset('助手不可用或下载校验失败，请检查网络后重试。');
+    }
+  });
   const command = make('code', 'npx t3code-zh-cn@latest upgrade');
   command.hidden = true;
-  release.append(versionLabel, changelog, copy);
+  release.append(versionLabel, changelog, install, copy);
   release.hidden = true;
   result.append(release, message, command);
   links.append(github, check);
@@ -301,6 +338,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     result.hidden = !(contextOnly || mode === 'full') || (release.hidden && !message.textContent);
   }
   function showVersion(version) {
+    latestVersion = version;
     const newer = version.localeCompare(packageVersion, 'en', { numeric: true }) > 0;
     release.hidden = !newer;
     command.hidden = true;
@@ -314,11 +352,12 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   }
   let request;
   async function checkVersion(manual = false) {
-    if (request) return;
+    if (request || installing) return;
     const controller = new AbortController();
     request = controller;
     const timeout = setTimeout(() => controller.abort(), 8000);
     check.disabled = true;
+    install.disabled = true;
     if (manual) {
       message.textContent = '正在检查汉化包更新…';
       syncUpdateVisibility();
@@ -347,6 +386,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       if (request === controller) {
         request = null;
         check.disabled = false;
+        install.disabled = false;
         position();
       }
     }
@@ -402,6 +442,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .release strong { color: var(--enhance-ok); margin-inline-end: auto; }
     .release .entry { font-size: 11.5px; padding-inline: 5px; text-decoration: none; }
     .release button { color: var(--enhance-text); background: var(--enhance-fill); }
+    .release .install { padding-inline: 9px; background: #1d4ed8; color: white; }
+    .release .install:hover { background: #1e40af; color: white; }
+    .release .install:disabled { cursor: wait; opacity: .7; }
     .update-result code { display: block; user-select: all; }
     .update-result a { color: var(--enhance-accent); }
     .official { color: var(--enhance-muted); font-size: 11.5px; }
@@ -1317,6 +1360,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   const updateTimer = setInterval(checkVersion, 6 * 60 * 60 * 1000);
   const timer = setInterval(() => { if (!document.hidden) update(); }, 750);
   return () => {
+    clearTimeout(closeTimer);
     clearInterval(updateTimer);
     request?.abort();
     request = null;

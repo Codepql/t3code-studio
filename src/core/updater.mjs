@@ -1,0 +1,146 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const run = promisify(execFile);
+const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+// Serialized into the Windows desktop backend. The browser can request only
+// the current stable release. It cannot supply paths, package names or commands.
+export async function serveUpdates(config) {
+  if (!process.argv.includes('--bootstrap-fd')) return;
+  const { createServer } = await import('node:http');
+  const { readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const { spawn } = await import('node:child_process');
+  const { port, token, node, helper, install, data, version } = config;
+  const origin = 't3code://app';
+  let busy = false;
+  const server = createServer((req, res) => {
+    if (req.headers.host !== '127.0.0.1:' + port || req.url !== '/update' ||
+        (req.headers.origin && req.headers.origin !== origin)) {
+      res.writeHead(403).end();
+      return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST');
+    res.setHeader('Access-Control-Allow-Headers', 'X-T3ZH-Key, X-T3ZH-Version');
+    if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    const latest = req.headers['x-t3zh-version'];
+    if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token ||
+        !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(latest) ||
+        latest.localeCompare(version, 'en', { numeric: true }) <= 0) {
+      return res.writeHead(403).end();
+    }
+    if (busy) return res.writeHead(409).end();
+    try {
+      const digest = createHash('sha256').update(readFileSync(helper)).digest('hex');
+      if (!helper.endsWith('update-' + digest + '.mjs')) return res.writeHead(503).end();
+    } catch { return res.writeHead(503).end(); }
+    busy = true;
+    const env = { ...process.env };
+    delete env.ELECTRON_RUN_AS_NODE;
+    delete env.NODE_OPTIONS;
+    const worker = spawn(node, [helper, install, data, latest, String(process.ppid)], {
+      detached: true, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], env,
+    });
+    worker.once('message', status => {
+      if (res.destroyed || status !== 'ready') {
+        res.writeHead(502).end();
+        return;
+      }
+      res.writeHead(200).end('ready');
+    });
+    const finish = () => {
+      busy = false;
+      if (!res.writableEnded) res.writeHead(502).end();
+    };
+    worker.once('error', finish);
+    worker.once('exit', finish);
+    worker.unref();
+  });
+  server.on('error', () => console.warn('汉化更新助手无法启动，可使用命令行升级。'));
+  return server.listen(port, '127.0.0.1').unref();
+}
+
+export function updaterConfig(install, data, version) {
+  const node = process.execPath;
+  const npm = path.join(path.dirname(node), 'node_modules/npm/bin/npm-cli.js');
+  if (process.platform !== 'win32' || !fs.existsSync(npm)) return null;
+  const helper = path.join(data, 'update-' + hash(fileURLToPath(import.meta.url)) + '.mjs');
+  return { install, data, version, node, helper, port: randomInt(49152, 65536), token: randomBytes(32).toString('hex') };
+}
+
+export async function downloadRelease(folder, version) {
+  const npm = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+  const options = { cwd: folder, windowsHide: true, timeout: 60000 };
+  const registry = '--registry=https://registry.npmjs.org/';
+  const name = 't3code-zh-cn';
+  const { stdout } = await run(process.execPath, [npm, 'view', name + '@latest', 'version', '--json',
+    registry, '--prefer-online', '--fetch-retries=1'], options);
+  if (JSON.parse(stdout) !== version) throw Error('最新版本已变化，请重新检查。');
+  await run(process.execPath, [npm, 'install', '--prefix', folder, '--ignore-scripts', '--no-audit',
+    '--no-fund', '--no-save', '--fetch-retries=1', registry, name + '@' + version], options);
+  const root = path.join(folder, 'node_modules', name);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const cli = path.join(root, 'bin/t3code-zh-CN.mjs');
+  if (pkg.name !== name || pkg.version !== version || !fs.existsSync(cli)) throw Error('升级包校验失败。');
+  return cli;
+}
+
+async function update(install, data, version, pid) {
+  const folder = fs.mkdtempSync(path.join(data, 'release-'));
+  const executable = path.join(install, 'T3 Code (Beta).exe');
+  try {
+    const cli = await downloadRelease(folder, version);
+    const statePath = path.join(data, 'state.json');
+    const previous = fs.readFileSync(statePath, 'utf8');
+    const state = JSON.parse(previous);
+    const target = path.join(install, 'resources/server.asar');
+    if (state.target !== target || !/^[a-f0-9]{64}$/.test(state.originalSha256) ||
+        hash(target) !== state.patchedSha256 ||
+        hash(path.join(data, 'backups', state.originalSha256 + '.server.asar')) !== state.originalSha256 ||
+        !fs.existsSync(executable)) throw Error('当前安装或原始备份已变化。');
+    process.send('ready');
+    process.disconnect();
+    const deadline = Date.now() + 60000;
+    while (true) {
+      try { process.kill(pid, 0); }
+      catch (error) {
+        if (error.code === 'ESRCH') break;
+        throw error;
+      }
+      if (Date.now() >= deadline) return;
+      await delay(500);
+    }
+    try {
+      if (fs.readFileSync(statePath, 'utf8') !== previous || hash(target) !== state.patchedSha256) {
+        throw Error('退出期间安装资源已变化。');
+      }
+      const env = { ...process.env };
+      delete env.T3ZH_HOME;
+      await run(process.execPath, [cli, 'upgrade', '--install-dir', install, '--data-dir', data],
+        { windowsHide: true, cwd: folder, env });
+    } catch {
+      await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+        "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('汉化包更新失败，请重新检查更新。','T3 Code')"],
+      { windowsHide: true });
+    } finally {
+      spawn(executable, [], { cwd: install, detached: true, stdio: 'ignore' }).unref();
+    }
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+if (process.send && process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [install, data, version, pid] = process.argv.slice(2);
+  await update(install, data, version, Number(pid)).catch(() => {
+    if (process.connected) process.send('failed');
+    process.exitCode = 1;
+  });
+}
