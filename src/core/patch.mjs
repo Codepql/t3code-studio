@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { archive, localizeArchive, PATCH_MARKER, sha } from './lib.mjs';
-import { buildEnhanceExpression } from '../enhance/index.mjs';
+import { buildEnhanceExpression, packageVersion } from '../enhance/index.mjs';
 import { detectInstallDir, ensureClosed, resourcesDir, signatureWarning } from './platform.mjs';
 
 // Electron normally exposes .asar paths as virtual directories. We must read
@@ -32,6 +32,7 @@ const enhanceFiles = [
   'task-data.mjs', 'insights-data.mjs', 'provider-text.mjs',
 ];
 const rulesSha256 = sha(Buffer.concat([
+  Buffer.from(packageVersion),
   fs.readFileSync(path.join(home, 'src', 'core', 'lib.mjs')),
   ...enhanceFiles.map(name => fs.readFileSync(path.join(home, 'src', 'enhance', name))),
   Buffer.from(JSON.stringify(rules.literalOverrides)), Buffer.from(JSON.stringify(rules.displayMaps)), Buffer.from(JSON.stringify(rules.formatters)), Buffer.from(JSON.stringify(rules.contextTranslations))

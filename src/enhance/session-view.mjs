@@ -1,5 +1,5 @@
 // Runs in the desktop renderer. Only the adapter supplies data to this view.
-export function mountSessionDashboard(readUsage, readActivity, taskBoard, translation, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null) {
+export function mountSessionDashboard(readUsage, readActivity, taskBoard, translation, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion) {
   const composerSelector = '[data-chat-composer-form="true"]';
   const controlsSelector = '[data-chat-composer-resting-controls], [data-chat-composer-footer-controls]';
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -104,10 +104,26 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .pulse-dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; flex: none;
       animation: enhance-pulse 2s ease-in-out infinite; }
     @keyframes enhance-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .45; transform: scale(.82); } }
-    .summary { padding: 2px 7px 2px 6px; min-height: 26px; gap: 2px; white-space: nowrap;
+    .usage-strip { display: flex; align-items: center; border: 1px solid transparent;
+      border-radius: 999px; }
+    .usage-strip:has(.fold[aria-expanded="true"]) { background: var(--enhance-fill); border-color: var(--enhance-border); }
+    .usage-strip .entry { min-height: 24px; border-radius: 999px; }
+    .fold { width: 24px; padding: 0; color: var(--enhance-muted); }
+    .fold svg { stroke-width: 2.2; }
+    .fold[aria-expanded="false"] svg { transform: rotate(180deg); }
+    .fold[aria-expanded="false"] ~ .summary :is(small, b),
+    .fold[aria-expanded="false"] ~ .summary .metric::before { display: none; }
+    .summary + .summary { padding-inline: 0; }
+    .entry[data-update] .metric:first-child, .sidebar[data-update] .name { position: relative; }
+    .entry[data-update] .metric:first-child::after, .sidebar[data-update] .name::after {
+      content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: light-dark(#16a34a, #4ade80); box-shadow: 0 0 0 1.5px var(--enhance-bg);
+      margin-inline-start: 6px; vertical-align: 2px; }
+    .entry[data-update] .metric:first-child::after { position: absolute; inset-inline-start: 15px;
+      top: -1px; margin: 0; }
+    .summary { padding: 2px 4px 2px 0; gap: 2px; white-space: nowrap;
       color: var(--enhance-muted); border-radius: 999px;
-      background: color-mix(in srgb, var(--enhance-text) 4%, transparent);
-      border-color: var(--enhance-border); }
+    }
     .summary[aria-expanded="true"] { background: color-mix(in srgb, var(--enhance-accent) 10%, transparent);
       border-color: color-mix(in srgb, var(--enhance-accent) 32%, transparent); color: var(--enhance-text); }
     .sidebar[aria-expanded="true"] { background: var(--enhance-fill); border-color: var(--enhance-border); color: var(--enhance-text); }
@@ -129,10 +145,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .ring[data-tone="ok"] .ring-fill { stroke: var(--enhance-ok); }
     .ring[data-tone="warn"] .ring-fill { stroke: var(--enhance-warn); }
     .ring[data-tone="urgent"] .ring-fill { stroke: var(--enhance-danger); }
-    .summary > .chevron { width: 12px; height: 12px; opacity: .65; margin-inline-start: 1px; }
     :host([data-density="compact"]) .metric[data-kind="cache"]:not(:first-child) { display: none; }
-    :host([data-density="narrow"]) .summary > .chevron { display: none; }
-    :host([data-density="narrow"]) .metric[data-kind="dashboard"] b { display: none; }
     @media (hover: hover) {
       .entry:hover { background: var(--enhance-fill); color: var(--enhance-text); }
       .summary:hover { background: var(--enhance-card-hover); border-color: var(--enhance-border-strong); color: var(--enhance-text); }
@@ -157,6 +170,35 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   }
   const inline = entry('会话用量', 'entry summary');
   inline.host.id = 't3code-enhance-session-usage';
+  const strip = make('div', '', 'usage-strip');
+  const fold = make('button', '', 'entry fold');
+  fold.type = 'button';
+  fold.append(icon('next'));
+  inline.button.id = 'usage-summary';
+  const quotaButton = inline.button.cloneNode(false);
+  quotaButton.id = 'quota-summary';
+  quotaButton.addEventListener('click', () => toggle(quotaButton));
+  fold.setAttribute('aria-controls', 'usage-summary quota-summary');
+  inline.button.replaceWith(strip);
+  strip.append(fold, inline.button, quotaButton);
+  const collapsedKey = 't3code-enhance:usage-collapsed';
+  let collapsed = false;
+  try { collapsed = localStorage.getItem(collapsedKey) === 'true'; }
+  catch { /* Storage can be unavailable in a restricted renderer. */ }
+  function syncFold() {
+    fold.title = collapsed ? '展开用量详情' : '收起用量详情';
+    fold.setAttribute('aria-label', fold.title);
+    fold.setAttribute('aria-expanded', String(!collapsed));
+  }
+  syncFold();
+  fold.addEventListener('click', () => {
+    collapsed = !collapsed;
+    syncFold();
+    renderInline();
+    position();
+    try { localStorage.setItem(collapsedKey, String(collapsed)); }
+    catch { /* Keep the selection for this session. */ }
+  });
   const sidebar = entry('增强仪表盘', 'entry sidebar');
   sidebar.host.id = 't3code-enhance-dashboard-entry';
   const panelHost = make('div');
@@ -215,7 +257,102 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   const expand = make('button', '打开完整仪表盘', 'entry expand');
   expand.type = 'button';
   expand.append(icon('next'));
-  footer.append(official, expand);
+  const links = make('div', '', 'links');
+  const github = make('a', 'GitHub', 'entry');
+  github.href = 'https://github.com/Codepql/t3code-zh-cn';
+  github.target = '_blank';
+  github.rel = 'noopener noreferrer';
+  github.append(icon('external'));
+  const check = make('button', '检查更新', 'entry');
+  check.type = 'button';
+  check.title = '汉化包 v' + packageVersion;
+  check.prepend(icon('cache'));
+  const result = make('div', '', 'update-result');
+  const message = make('div');
+  message.setAttribute('role', 'status');
+  const release = make('div', '', 'release');
+  const versionLabel = make('strong');
+  const changelog = make('a', '更新日志', 'entry');
+  changelog.href = github.href + '/blob/main/CHANGELOG.md';
+  changelog.target = '_blank';
+  changelog.rel = 'noopener noreferrer';
+  const copy = make('button', '复制升级命令', 'entry');
+  copy.type = 'button';
+  const command = make('code', 'npx t3code-zh-cn@latest upgrade');
+  command.hidden = true;
+  release.append(versionLabel, changelog, copy);
+  release.hidden = true;
+  result.append(release, message, command);
+  links.append(github, check);
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(command.textContent);
+      message.textContent = '已复制，请退出 T3 Code 后在终端运行。';
+    } catch {
+      command.hidden = false;
+      message.textContent = '请手动复制，退出 T3 Code 后在终端运行。';
+    }
+    position();
+  });
+
+  function syncUpdateVisibility() {
+    const contextOnly = mode === 'quick' && view === 'overview';
+    links.hidden = !contextOnly;
+    result.hidden = !(contextOnly || mode === 'full') || (release.hidden && !message.textContent);
+  }
+  function showVersion(version) {
+    const newer = version.localeCompare(packageVersion, 'en', { numeric: true }) > 0;
+    release.hidden = !newer;
+    command.hidden = true;
+    versionLabel.textContent = '新版 v' + version;
+    for (const button of [inline.button, sidebar.button]) {
+      button.toggleAttribute('data-update', newer);
+      if (newer) button.setAttribute('aria-description', '汉化包 v' + version + ' 可更新');
+      else button.removeAttribute('aria-description');
+    }
+    syncUpdateVisibility();
+  }
+  let request;
+  async function checkVersion(manual = false) {
+    if (request) return;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    check.disabled = true;
+    if (manual) {
+      message.textContent = '正在检查汉化包更新…';
+      syncUpdateVisibility();
+      position();
+    }
+    try {
+      const response = await fetch('https://registry.npmjs.org/t3code-zh-cn/latest', {
+        cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal,
+      });
+      if (!response.ok) throw Error();
+      const { version } = await response.json();
+      if (request !== controller) return;
+      if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) throw Error();
+      message.textContent = manual ? (version === packageVersion ? '汉化包已是最新版 v' + version :
+        '本地 v' + packageVersion + ' · npm 最新版 v' + version) : '';
+      showVersion(version);
+    } catch {
+      if (!manual || request !== controller) return;
+      const npm = make('a', '前往 npm 查看版本');
+      npm.href = 'https://www.npmjs.com/package/t3code-zh-cn';
+      npm.target = '_blank';
+      npm.rel = 'noopener noreferrer';
+      message.replaceChildren('检查失败，', npm);
+    } finally {
+      clearTimeout(timeout);
+      if (request === controller) {
+        request = null;
+        check.disabled = false;
+        position();
+      }
+    }
+  }
+  check.addEventListener('click', () => checkVersion(true));
+  footer.append(result, links, official, expand);
   panel.append(heading, views, content, footer);
   root.append(make('style', style + `
     .panel { box-sizing: border-box; width: min(456px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
@@ -256,8 +393,17 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .content::-webkit-scrollbar { width: 6px; }
     .content::-webkit-scrollbar-track { background: transparent; }
     .content::-webkit-scrollbar-thumb { background: var(--enhance-border-strong); border-radius: 999px; }
-    footer { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 12px;
+    footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 12px;
       border-top: 1px solid var(--enhance-border); background: color-mix(in srgb, var(--enhance-text) 2%, transparent); }
+    .links { display: flex; color: var(--enhance-muted); }
+    .links .entry { padding-inline: 5px; color: inherit; text-decoration: none; }
+    .update-result { flex-basis: 100%; padding: 2px 4px 6px; overflow-wrap: anywhere; color: var(--enhance-muted); }
+    .release { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+    .release strong { color: var(--enhance-ok); margin-inline-end: auto; }
+    .release .entry { font-size: 11.5px; padding-inline: 5px; text-decoration: none; }
+    .release button { color: var(--enhance-text); background: var(--enhance-fill); }
+    .update-result code { display: block; user-select: all; }
+    .update-result a { color: var(--enhance-accent); }
     .official { color: var(--enhance-muted); font-size: 11.5px; }
     .expand { margin-inline-start: auto; color: var(--enhance-accent); font-size: 11.5px; font-weight: 550; gap: 3px; }
     .views { display: flex; gap: 3px; margin: 0 14px 10px; padding: 3px; border-radius: 10px;
@@ -431,11 +577,31 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
 
   let trigger, activeForm, data, activity, tasks = [], insights = [], insightsDays = 7, rendered, scrollKey, chromeKey, sidebarKey, mode = 'full', view = 'overview', fullView = 'overview';
   let docked = false, density = 'normal';
+  let preview = false, hoverTimer;
+  function leavePreview() {
+    clearTimeout(hoverTimer);
+    if (preview) hoverTimer = setTimeout(() => {
+      if (preview && !root.activeElement) dismiss();
+    }, 240);
+  }
+  for (const button of [inline.button, quotaButton]) {
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType !== 'mouse' || (trigger && !preview)) return;
+      clearTimeout(hoverTimer);
+      if (trigger !== button) hoverTimer = setTimeout(() => toggle(button, true), 150);
+    });
+    button.addEventListener('pointerleave', leavePreview);
+  }
+  panelHost.addEventListener('pointerenter', () => clearTimeout(hoverTimer));
+  panelHost.addEventListener('pointerleave', leavePreview);
+  panelHost.addEventListener('pointerdown', () => { preview = false; });
   function syncDock() {
     docked = Boolean(trigger) && mode === 'full' && innerWidth >= 1100 && Boolean(document.querySelector('body > #root'));
     panelHost.dataset.docked = String(docked);
   }
   function dismiss(restoreFocus = false) {
+    clearTimeout(hoverTimer);
+    preview = false;
     panelHost.hidden = true;
     trigger?.setAttribute('aria-expanded', 'false');
     if (restoreFocus) trigger?.focus();
@@ -460,18 +626,25 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     const top = rect.top >= height + 20 ? rect.top - height - 8 : rect.bottom + 8;
     panelHost.style.top = Math.max(12, Math.min(trigger === sidebar.button ? rect.top : top, innerHeight - height - 12)) + 'px';
   }
-  function toggle(button) {
+  function toggle(button, hovering = false) {
+    clearTimeout(hoverTimer);
+    if (trigger === button && preview) {
+      preview = hovering;
+      if (!hovering) panel.focus({ preventScroll: true });
+      return;
+    }
     if (trigger === button) return dismiss(true);
     dismiss();
+    preview = hovering;
     trigger = button;
-    mode = button === inline.button ? 'quick' : 'full';
-    view = mode === 'quick' ? 'overview' : fullView;
+    mode = button === sidebar.button ? 'full' : 'quick';
+    view = mode === 'full' ? fullView : button === quotaButton ? 'quota' : 'overview';
     syncDock();
     trigger.setAttribute('aria-expanded', 'true');
     panelHost.hidden = false;
     update();
     position();
-    panel.focus({ preventScroll: true });
+    if (!hovering) panel.focus({ preventScroll: true });
   }
   const onPointer = event => {
     const nodes = event.composedPath();
@@ -480,7 +653,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   const onKey = event => {
     if (event.key === 'Escape' && trigger && (!docked || event.composedPath().includes(panelHost))) {
       event.stopPropagation();
-      dismiss(true);
+      dismiss(!preview);
     }
   };
   function emptyBox(text) {
@@ -716,29 +889,28 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       ['tokens', 'Token', value.total, compact, 'normal', null],
       ['cache', '缓存', value.cacheRate, percent, cacheTone(value.cacheRate), null],
     ].filter(([, , amount]) => amount != null);
-    const visibleLimits = density === 'normal' ? [...new Set([...limits.slice(0, 1), tightest, ...limits.slice(1, 2)])].filter(Boolean).slice(0, 2) : [tightest].filter(Boolean);
-    const quotaMetrics = visibleLimits.map(limit => ['quota', quotaPeriod(limit), limit.remaining, percent, quotaTone(limit.remaining), limit.label + '剩余']);
-    const metrics = density === 'narrow' ? (quotaMetrics.length ? quotaMetrics : regular.slice(0, 1)) : [...regular, ...quotaMetrics];
-    const badgeKey = JSON.stringify([density, metrics.map(([name, label, amount, , tone, accessible]) => [name, label, amount, tone, accessible])]);
+    const visibleLimits = !collapsed && density === 'normal' ? [...new Set([...limits.slice(0, 1), tightest, ...limits.slice(1, 2)])].filter(Boolean).slice(0, 2) : [tightest].filter(Boolean);
+    const quotaMetrics = visibleLimits.map(limit => ['quota', quotaPeriod(limit), limit.remaining, percent, quotaTone(limit.remaining)]);
+    const badgeKey = JSON.stringify([density, collapsed, regular, limits.map(limit => [limit.label, limit.remaining, quotaPeriod(limit)])]);
     if (badgeKey === chromeKey) return;
     chromeKey = badgeKey;
-    const summary = [...regular.map(([, name, amount, printer]) => name + ' ' + printer.format(amount)),
-      ...limits.map(limit => limit.label + '剩余 ' + percent.format(limit.remaining))];
-    const chips = (metrics.length ? metrics : [['dashboard', '', null, null, 'normal', null]]).map(([name, label, amount, printer, tone, accessible]) => {
-      const chip = make('span', '', 'metric');
-      chip.dataset.kind = name;
-      if (tone && tone !== 'normal') chip.dataset.tone = tone;
-      chip.title = amount == null ? '会话用量' : (accessible ?? label) + ' ' + printer.format(amount);
-      chip.append(name === 'context' && amount != null ? progressRing(amount, tone) : icon(name));
-      if (label) chip.append(make('small', label));
-      chip.append(make('b', amount == null ? '会话用量' : printer.format(amount)));
-      return chip;
-    });
-    const chevron = icon('next');
-    chevron.classList.add('chevron');
-    inline.button.replaceChildren(...chips, chevron);
-    inline.button.title = summary.join(' · ') || '查看当前会话用量';
-    inline.button.setAttribute('aria-label', '会话用量' + (summary.length ? '，' + summary.join('，') : '，暂无可用数据'));
+    const context = density === 'narrow' ? regular.slice(0, 1) : regular;
+    const contextLabels = regular.map(([, name, amount, printer]) => name + ' ' + printer.format(amount));
+    const quotaLabels = limits.map(limit => limit.label + '剩余 ' + percent.format(limit.remaining));
+    inline.button.setAttribute('aria-label', ['上下文与缓存', ...contextLabels].join('，'));
+    quotaButton.setAttribute('aria-label', ['供应商额度', ...quotaLabels].join('，'));
+    inline.button.replaceChildren(...(context.length ? context : [['context']]).map(makeChip));
+    quotaButton.replaceChildren(...(quotaMetrics.length ? quotaMetrics : [['quota']]).map(makeChip));
+  }
+  function makeChip([name, label, amount, printer, tone]) {
+    const chip = make('span', '', 'metric');
+    chip.dataset.kind = name;
+    if (tone && tone !== 'normal') chip.dataset.tone = tone;
+    chip.setAttribute('aria-hidden', 'true');
+    chip.append(name === 'context' && amount != null ? progressRing(amount, tone) : icon(name));
+    if (label) chip.append(make('small', label));
+    chip.append(make('b', amount == null ? '—' : printer.format(amount)));
+    return chip;
   }
   function renderInsights() {
     if (!insightsBoard || !aggregateInsights) {
@@ -871,7 +1043,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   function render() {
     const value = data ?? {};
     panel.dataset.mode = mode;
-    title.textContent = mode === 'quick' ? '会话用量' : '增强仪表盘';
+    const contextOnly = mode === 'quick' && view === 'overview';
+    title.textContent = mode === 'full' ? '增强仪表盘' : contextOnly ? '上下文与缓存' : '供应商额度';
+    panel.setAttribute('aria-label', title.textContent);
+    brandIcon.replaceChildren(icon(mode === 'full' ? 'dashboard' : contextOnly ? 'context' : 'quota'));
+    syncUpdateVisibility();
     content.replaceChildren();
     overviewButton.setAttribute('aria-pressed', String(view === 'overview'));
     historyButton.setAttribute('aria-pressed', String(view === 'history'));
@@ -931,7 +1107,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       if (sub) tile.append(make('span', sub, 'tile-sub'));
       tiles.append(tile);
     }
-    if (tiles.childElementCount) content.append(tiles);
+    if (view !== 'quota' && tiles.childElementCount) content.append(tiles);
+    if (contextOnly && value.used != null && value.max != null) {
+      content.append(list([['剩余上下文', integer.format(Math.max(0, value.max - value.used)) + ' tokens']]));
+    }
 
     if (mode === 'full') {
       const hasTurnData = value.input != null || value.output != null || value.cached != null;
@@ -988,7 +1167,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       content.append(turnCard);
     }
 
-    if (value.quota.length || mode === 'full') {
+    if (!contextOnly) {
       const quotaCard = make('div', '', 'bento-card');
       const quotaHead = make('div', '', 'card-head');
       const quotaTitle = make('span', '', 'card-title');
@@ -1026,7 +1205,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       }
       content.append(quotaCard);
     }
-    if (mode === 'quick' && !tiles.childElementCount && !value.quota.length) {
+    if (contextOnly && !tiles.childElementCount) {
       content.append(emptyBox('等待当前会话上报用量。'));
     }
     if (trigger) position();
@@ -1036,7 +1215,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     const visible = element => element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]');
     const focused = document.activeElement?.closest?.(composerSelector);
     const current = focused && visible(focused) ? focused : (forms.includes(activeForm) && visible(activeForm) ? activeForm : forms.find(visible));
-    if (current !== activeForm && trigger === inline.button && mode === 'quick') dismiss();
+    if (current !== activeForm && mode === 'quick') dismiss();
     activeForm = current;
     const control = current && [...current.querySelectorAll(controlsSelector)].find(visible);
     if (control && inline.host.parentElement !== control) control.append(inline.host);
@@ -1069,7 +1248,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       sidebar.button.replaceChildren(icon('dashboard'), make('span', '增强仪表盘', 'name'), ...badges);
     }
     if (trigger && !docked && !trigger.getRootNode().host?.isConnected) dismiss();
-    official.hidden = !officialUsage();
+    official.hidden = (mode === 'quick' && view === 'overview') || !officialUsage();
     if (translation) language.setAttribute('aria-pressed', String(translation.enabled()));
     try { data = current ? readUsage(current, Boolean(trigger) && view === 'history') : null; }
     catch { data = null; }
@@ -1134,8 +1313,14 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   document.head.append(dockRules);
   document.body.append(panelHost);
   update();
+  checkVersion();
+  const updateTimer = setInterval(checkVersion, 6 * 60 * 60 * 1000);
   const timer = setInterval(() => { if (!document.hidden) update(); }, 750);
   return () => {
+    clearInterval(updateTimer);
+    request?.abort();
+    request = null;
+    clearTimeout(hoverTimer);
     clearInterval(timer);
     taskBoard?.dispose();
     insightsBoard?.dispose();

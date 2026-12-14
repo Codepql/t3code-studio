@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
@@ -15,6 +16,7 @@ import { aggregateInsights, createInsightsBoard, readUsageSummary } from './insi
 import { providerSettingsText } from './provider-text.mjs';
 
 const overlayKey = 't3code-enhance-overlay';
+export const packageVersion = createRequire(import.meta.url)('../../package.json').version;
 
 function openSocket(url) {
   const socket = new WebSocket(url);
@@ -90,7 +92,7 @@ export function buildEnhanceExpression(resources, dictionary) {
     })();
     const taskBoard = assets ? (${createTaskBoard})(loadClient, (${readTaskRows})) : null;
     const insightsBoard = assets ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
-    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}));
+    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)});
     const disposeReplies = (${mountReplyUsage})(element => (${readReplyUsage})(element, (${readCompletedTurn})));
     return () => { disposeReplies(); disposeDashboard(); };
   }`;

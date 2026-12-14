@@ -59,6 +59,7 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   fs.mkdirSync(path.join(tool, 'data'), { recursive: true });
   fs.mkdirSync(path.join(install, 'resources'), { recursive: true });
   const shipped = [
+    'package.json',
     'src/core/patch.mjs', 'src/core/lib.mjs', 'vendor/babel-parser.cjs',
     'src/enhance/index.mjs', 'src/enhance/overlay.mjs', 'src/enhance/session-data.mjs', 'src/enhance/session-view.mjs',
     'src/enhance/turn-data.mjs', 'src/enhance/turn-view.mjs', 'src/enhance/agent-data.mjs',
@@ -138,6 +139,7 @@ test('any T3 Code build is localized: known text translated, unknown text kept i
   fs.mkdirSync(path.join(tool, 'data'), { recursive: true });
   fs.mkdirSync(path.join(install, 'resources'), { recursive: true });
   const shipped = [
+    'package.json',
     'src/core/patch.mjs', 'src/core/lib.mjs', 'vendor/babel-parser.cjs',
     'src/enhance/index.mjs', 'src/enhance/overlay.mjs', 'src/enhance/session-data.mjs', 'src/enhance/session-view.mjs',
     'src/enhance/turn-data.mjs', 'src/enhance/turn-view.mjs', 'src/enhance/agent-data.mjs',
