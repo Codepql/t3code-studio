@@ -1,6 +1,6 @@
 // The 0.1.14 renderer passes the official details-card snapshot to a sibling
 // of the composer. Use the committed tree and match both halves of its identity.
-export function readSessionUsage(form, readHistory) {
+export function readSessionUsage(form, readHistory, observeRun) {
   const marker = Object.keys(form).find(key => key.startsWith('__reactFiber$'));
   const rootOf = fiber => { while (fiber?.return) fiber = fiber.return; return fiber; };
   let fiber = marker && form[marker];
@@ -15,7 +15,13 @@ export function readSessionUsage(form, readHistory) {
 
   const visited = new Set();
   let remaining = 2500;
-  let details, history;
+  let details, history, timeline;
+  const watchWork = observeRun && (composer.phase === 'running' ||
+    composer.activeThread?.runtime?.status === 'running' || composer.activeThread?.latestRun?.status === 'running');
+  function finish() {
+    observeRun?.(composer, timeline);
+    return details ? { ...snapshot(details), history: history ?? [] } : null;
+  }
   function matchesTimeline(node) {
     for (let cursor = node; cursor; cursor = cursor.return) {
       const thread = cursor.memoizedProps?.threadDetailRef;
@@ -39,14 +45,18 @@ export function readSessionUsage(form, readHistory) {
           usage && Object.hasOwn(usage, 'contextWindow') && Array.isArray(usage.providers)) {
         details ??= usage;
       }
-      if (readHistory && history == null && Array.isArray(props?.data) && matchesTimeline(node)) {
-        history = readHistory(props.data, composer.activeThreadId);
+      if (((readHistory && history == null) || (watchWork && !timeline)) &&
+          Array.isArray(props?.data) && matchesTimeline(node)) {
+        if (readHistory && history == null) history = readHistory(props.data, composer.activeThreadId);
+        if (watchWork && props.data.slice(-100).some(row => row?.projectedItem?.item?.threadId === composer.activeThreadId)) {
+          timeline = props.data;
+        }
       }
-      if (details && (!readHistory || history != null)) return { ...snapshot(details), history: history ?? [] };
+      if (details && (!readHistory || history != null) && (!watchWork || timeline)) return finish();
       if (node.child) pending.push(node.child);
     }
   }
-  return details ? { ...snapshot(details), history: history ?? [] } : null;
+  return finish();
 
   function snapshot(usage) {
     const number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;

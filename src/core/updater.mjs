@@ -14,22 +14,103 @@ const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('
 export async function serveUpdates(config) {
   if (!process.argv.includes('--bootstrap-fd')) return;
   const { createServer } = await import('node:http');
-  const { readFileSync } = await import('node:fs');
+  const { readFileSync, mkdirSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
   const { spawn } = await import('node:child_process');
   const { port, token, node, helper, install, data, version } = config;
   const origin = 't3code://app';
-  let busy = false;
+  let busy = false, monitor;
+  const phases = new Set(['idle','active','thinking','output','command','agents','approval','input','queued','completed','failed','stopped']);
+  function stopMonitor(entry = monitor) {
+    if (!entry) return;
+    if (monitor === entry) monitor = undefined;
+    clearTimeout(entry.lease);
+    entry.child.stdin.end();
+    const deadline = setTimeout(() => entry.child.kill(), 1800);
+    deadline.unref();
+    entry.child.once('exit', () => clearTimeout(deadline));
+  }
+  function monitorRequest(req, res) {
+    const owner = req.headers['x-t3zh-monitor'];
+    const action = req.headers['x-t3zh-action'];
+    if (!config.monitorScript || req.headers.origin !== origin || typeof owner !== 'string' ||
+        !/^[a-f0-9-]{36}$/.test(owner) || !['open','sample','close'].includes(action)) return res.writeHead(403).end();
+    if (monitor && monitor.owner !== owner) return res.writeHead(409).end();
+    if (action === 'close') {
+      stopMonitor();
+      return res.writeHead(204).end();
+    }
+    if (action === 'open' && !monitor) {
+      try { mkdirSync(data, { recursive: true }); }
+      catch { return res.writeHead(503).end(); }
+      const powershell = process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+      const child = spawn(powershell, ['-NoLogo','-NoProfile','-NonInteractive','-STA','-WindowStyle','Hidden',
+        '-EncodedCommand',config.monitorScript], {
+        windowsHide: true, stdio: ['pipe','pipe','ignore'],
+        env: { ...process.env, T3ZH_MONITOR_DATA: data, T3ZH_MONITOR_PARENT: String(process.ppid) },
+      });
+      const entry = monitor = { owner, child, ready: false, writable: true };
+      const startup = setTimeout(() => stopMonitor(entry), 7000);
+      startup.unref();
+      entry.lease = startup;
+      let output = '';
+      child.stdout.on('data', data => {
+        output = (output + data.toString()).slice(-160);
+        if (!entry.ready && /(?:^|\n)ready\r?\n/.test(output)) {
+          entry.ready = true;
+          clearTimeout(entry.lease);
+          entry.lease = setTimeout(() => stopMonitor(entry), 90000);
+          entry.lease.unref();
+          if (!res.writableEnded) res.writeHead(200).end();
+        }
+      });
+      const finish = () => {
+        if (monitor === entry) monitor = undefined;
+        clearTimeout(entry.lease);
+        if (!res.writableEnded) res.writeHead(503).end();
+      };
+      child.on('error', finish);
+      child.once('exit', finish);
+      child.stdin.on('error', () => stopMonitor(entry));
+      child.unref();
+      child.stdin.unref?.();
+      child.stdout.unref?.();
+      return;
+    }
+    if (!monitor?.ready) return res.writeHead(404).end();
+    const phase = req.headers['x-t3zh-phase'];
+    const active = req.headers['x-t3zh-active'];
+    const elapsed = req.headers['x-t3zh-elapsed'];
+    if (!phases.has(phase) || !/^\d{1,5}$/.test(active) || !/^(?:-|\d{1,7})$/.test(elapsed)) {
+      return res.writeHead(400).end();
+    }
+    const entry = monitor;
+    clearTimeout(entry.lease);
+    entry.lease = setTimeout(() => stopMonitor(entry), 90000);
+    entry.lease.unref();
+    if (entry.writable) {
+      entry.writable = entry.child.stdin.write(JSON.stringify({
+        phase, active: Number(active), elapsed: elapsed === '-' ? null : Number(elapsed),
+      }) + '\n');
+      if (!entry.writable) entry.child.stdin.once('drain', () => { entry.writable = true; });
+    }
+    res.writeHead(204).end();
+  }
   const server = createServer((req, res) => {
-    if (req.headers.host !== '127.0.0.1:' + port || req.url !== '/update' ||
+    if (req.headers.host !== '127.0.0.1:' + port || !['/update','/monitor'].includes(req.url) ||
         (req.headers.origin && req.headers.origin !== origin)) {
       res.writeHead(403).end();
       return;
     }
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'POST');
-    res.setHeader('Access-Control-Allow-Headers', 'X-T3ZH-Key, X-T3ZH-Version');
+    res.setHeader('Access-Control-Allow-Headers',
+      'X-T3ZH-Key, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed');
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    if (req.url === '/monitor') {
+      if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token || busy) return res.writeHead(403).end();
+      return monitorRequest(req, res);
+    }
     const latest = req.headers['x-t3zh-version'];
     if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token ||
         !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(latest) ||
@@ -42,6 +123,7 @@ export async function serveUpdates(config) {
       if (!helper.endsWith('update-' + digest + '.mjs')) return res.writeHead(503).end();
     } catch { return res.writeHead(503).end(); }
     busy = true;
+    stopMonitor();
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.NODE_OPTIONS;
@@ -72,7 +154,8 @@ export function updaterConfig(install, data, version) {
   const npm = path.join(path.dirname(node), 'node_modules/npm/bin/npm-cli.js');
   if (process.platform !== 'win32' || !fs.existsSync(npm)) return null;
   const helper = path.join(data, 'update-' + hash(fileURLToPath(import.meta.url)) + '.mjs');
-  return { install, data, version, node, helper, port: randomInt(49152, 65536), token: randomBytes(32).toString('hex') };
+  const monitorScript = Buffer.from(fs.readFileSync(new URL('./desktop-monitor.ps1', import.meta.url), 'utf8'), 'utf16le').toString('base64');
+  return { install, data, version, node, helper, monitorScript, port: randomInt(49152, 65536), token: randomBytes(32).toString('hex') };
 }
 
 export async function downloadRelease(folder, version) {

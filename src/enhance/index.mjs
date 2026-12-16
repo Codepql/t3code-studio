@@ -6,6 +6,15 @@ import path from 'node:path';
 import { appExecutable, detectInstallDir, resourcesDir } from '../core/platform.mjs';
 import { archive, settingsCatalog } from '../core/lib.mjs';
 import { mountOverlay } from './overlay.mjs';
+import { themes, themeCSS } from './design/themes.mjs';
+import { createContextGauge } from './design/context-gauge.mjs';
+import { createAgentGalaxy } from './design/agent-galaxy.mjs';
+import { createAmbientBackground } from './design/ambient-background.mjs';
+import { createThemeLibrary } from './preferences/theme-library.mjs';
+import { createInsightReports, createTurnReport, showReportPoster } from './design/reports.mjs';
+import { createIsland, islandCSS } from './design/island.mjs';
+import { createRunTracker } from './session-run.mjs';
+import { createAppearance, normalizeAppearance } from './preferences/appearance.mjs';
 import { readSessionUsage } from './session-data.mjs';
 import { mountSessionDashboard } from './session-view.mjs';
 import { readCompletedTurn, readReplyUsage, readTurnHistory } from './turn-data.mjs';
@@ -78,6 +87,16 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
     }
   }
   const mountViews = `(readUsage, translation) => {
+    const createContextGauge = (${createContextGauge});
+    const createAgentGalaxy = (${createAgentGalaxy});
+    const createAmbientBackground = (${createAmbientBackground});
+    const createThemeLibrary = (${createThemeLibrary});
+    const createInsightReports = (${createInsightReports});
+    const showReportPoster = (${showReportPoster});
+    const createTurnReport = (${createTurnReport});
+    const createRunTracker = (${createRunTracker});
+    const createIsland = (${createIsland});
+    const islandCSS = ${JSON.stringify(islandCSS)};
     const assets = ${JSON.stringify(taskAssets)};
     let sharedClient;
     const loadClient = () => sharedClient ??= (async () => {
@@ -92,13 +111,21 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
     })();
     const taskBoard = assets ? (${createTaskBoard})(loadClient, (${readTaskRows})) : null;
     const insightsBoard = assets ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
-    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)});
-    const disposeReplies = (${mountReplyUsage})(element => (${readReplyUsage})(element, (${readCompletedTurn})));
-    return () => { disposeReplies(); disposeDashboard(); };
+    const appearance = (${createAppearance})(${JSON.stringify(themes)}, (${normalizeAppearance}), (${themeCSS}));
+    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)}, appearance);
+    const disposeReplies = (${mountReplyUsage})(element => (${readReplyUsage})(element, row => {
+      const usage = (${readCompletedTurn})(row);
+      if (!usage) return null;
+      const turn = row.projectedItem.providerTurn;
+      const startedAt = Date.parse(turn.startedAt), completedAt = Date.parse(turn.completedAt);
+      return { ...usage, duration: Number.isFinite(startedAt) && completedAt >= startedAt ? completedAt - startedAt : null };
+    }), usage => createTurnReport(usage, showReportPoster,
+      appearance.value.motion !== 'zen' && appearance.value.effects?.celebration !== false));
+    return () => { disposeReplies(); disposeDashboard(); appearance.dispose(); };
   }`;
-  const readUsage = `(form, history) => (${readSessionUsage})(form, history
+  const readUsage = `(form, history, observe) => (${readSessionUsage})(form, history
     ? (rows, threadId) => (${readTurnHistory})(rows, threadId, (${readCompletedTurn}))
-    : undefined)`;
+    : undefined, observe)`;
   return `(${mountOverlay})(${JSON.stringify(dictionary)},${JSON.stringify(nativeSettings)},(${mountViews}),(${readUsage}),(${providerSettingsText}))`;
 }
 

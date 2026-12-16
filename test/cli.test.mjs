@@ -14,6 +14,14 @@ function run(args, env = {}) {
     encoding: 'utf8', env: { ...process.env, ...env }
   });
 }
+function copyTool(tool) {
+  fs.cpSync(path.join(root, 'src/enhance'), path.join(tool, 'src/enhance'), { recursive: true });
+  for (const file of ['package.json', 'src/core/patch.mjs', 'src/core/lib.mjs', 'src/core/updater.mjs',
+    'src/core/desktop-monitor.ps1', 'vendor/babel-parser.cjs']) {
+    fs.copyFileSync(path.join(root, file), path.join(tool, file));
+  }
+}
+
 function asar(files) {
   const tree = { files: {} }, parts = [];
   let offset = 0;
@@ -58,17 +66,7 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   fs.mkdirSync(path.join(tool, 'src', 'enhance'), { recursive: true });
   fs.mkdirSync(path.join(tool, 'data'), { recursive: true });
   fs.mkdirSync(path.join(install, 'resources'), { recursive: true });
-  const shipped = [
-    'src/core/updater.mjs',
-    'package.json',
-    'src/core/patch.mjs', 'src/core/lib.mjs', 'vendor/babel-parser.cjs',
-    'src/enhance/index.mjs', 'src/enhance/overlay.mjs', 'src/enhance/session-data.mjs', 'src/enhance/session-view.mjs',
-    'src/enhance/turn-data.mjs', 'src/enhance/turn-view.mjs', 'src/enhance/agent-data.mjs',
-    'src/enhance/task-data.mjs', 'src/enhance/insights-data.mjs', 'src/enhance/provider-text.mjs',
-  ];
-  for (const file of shipped) {
-    fs.copyFileSync(path.join(root, file), path.join(tool, file));
-  }
+  copyTool(tool);
   // Fixture isolates archive/backup behavior from OS process enumeration.
   fs.writeFileSync(path.join(tool, 'src', 'core', 'platform.mjs'), `
     import path from 'node:path';
@@ -127,6 +125,12 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   fs.writeFileSync(path.join(tool, 'src/core/platform.mjs'), savedPlatform);
   success('upgrade');
   assert.notDeepEqual(fs.readFileSync(target), patched);
+  const themeFile = path.join(tool, 'src/enhance/design/themes.mjs');
+  const originalTheme = fs.readFileSync(themeFile, 'utf8');
+  fs.writeFileSync(themeFile, originalTheme.replace('#6541c7', '#6242c8'));
+  assert.equal(invoke('apply').status, 1);
+  success('upgrade');
+  assert.ok(fs.readFileSync(target).includes('#6242c8'));
   success('restore');
   assert.deepEqual(fs.readFileSync(target), original);
   assert.equal(fs.readdirSync(data).some(file => file.startsWith('update-')), false);
@@ -154,15 +158,7 @@ test('any T3 Code build is localized: known text translated, unknown text kept i
   fs.mkdirSync(path.join(tool, 'src', 'enhance'), { recursive: true });
   fs.mkdirSync(path.join(tool, 'data'), { recursive: true });
   fs.mkdirSync(path.join(install, 'resources'), { recursive: true });
-  const shipped = [
-    'src/core/updater.mjs',
-    'package.json',
-    'src/core/patch.mjs', 'src/core/lib.mjs', 'vendor/babel-parser.cjs',
-    'src/enhance/index.mjs', 'src/enhance/overlay.mjs', 'src/enhance/session-data.mjs', 'src/enhance/session-view.mjs',
-    'src/enhance/turn-data.mjs', 'src/enhance/turn-view.mjs', 'src/enhance/agent-data.mjs',
-    'src/enhance/task-data.mjs', 'src/enhance/insights-data.mjs', 'src/enhance/provider-text.mjs',
-  ];
-  for (const file of shipped) fs.copyFileSync(path.join(root, file), path.join(tool, file));
+  copyTool(tool);
   fs.writeFileSync(path.join(tool, 'src', 'core', 'platform.mjs'), `
     import path from 'node:path';
     export const detectInstallDir = value => value;

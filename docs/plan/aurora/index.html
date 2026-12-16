@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T3 Aura · 视觉实验室</title>
+<link rel="stylesheet" href="style.css">
+<body data-style="Aurora">
+<header>
+  <strong><i class="logo"></i>T3 Aura</strong>
+  <div id="styles" class="switch" aria-label="视觉方案"></div>
+  <button id="light" aria-label="切换明暗"></button>
+  <span class="space"></span>
+  <small>模拟数据</small>
+  <select id="phase" aria-label="模拟状态"></select>
+  <button id="play">▷ 演示</button>
+</header>
+<div id="root">
+  <aside>
+    <strong> T3 Code</strong>
+    <section data-slot="sidebar-content">
+      <button class="open" data-icon="grid">增强仪表盘</button>
+      <div data-icon="search">搜索会话</div>
+      <div data-icon="edit">新建会话</div>
+      <small>项目</small>
+      <strong data-icon="folder">t3code-zh-cn</strong>
+      <div class="active"><i class="dot"></i>优化缓存统计<span>现在</span></div>
+      <div>汉化设置界面<span>2h</span></div>
+      <div>适配会话分组<span>昨天</span></div>
+      <div>更新助手回归测试<span>周一</span></div>
+    </section>
+    <div class="space"></div>
+    <small data-icon="gear">设置</small>
+  </aside>
+  <main>
+    <div class="bar"><b data-icon="panel">优化缓存统计</b><span class="space"></span><small data-icon="branch">main</small><button class="open" aria-label="打开增强仪表盘" data-icon="grid"></button></div>
+    <article>
+      <div class="prompt">把每轮回复的缓存命中率放到用量条里，缺少数据时隐藏。</div>
+      <strong><i class="logo"></i>GPT-5.4</strong>
+      <p>我会复用现有的 Token 统计，把缓存命中率放在输出量旁边，避免重复读取会话。</p>
+      <details open><summary>已修改 2 个文件 <span class="green">+24</span> <span class="red">−8</span></summary>
+        <div data-icon="file">turn-data.mjs <span class="space"></span><span class="green">+16</span> <span class="red">−5</span></div>
+        <div data-icon="file">turn-view.mjs <span class="space"></span><span class="green">+8</span> <span class="red">−3</span></div>
+      </details>
+      <p id="message" aria-live="polite"></p>
+      <small id="reply">输入 2,816　 输出 624　 ·　 缓存 92.4%</small>
+    </article>
+    <div class="composer" data-chat-composer-form="true">
+      <textarea aria-label="模拟输入" placeholder="发送后续消息…" rows="2"></textarea>
+      <div class="controls" data-chat-composer-footer-controls>
+        <span>＋</span><small>GPT-5.4 ﹀</small><span class="space"></span>
+        <div id="island">
+          <div id="popup" hidden><div class="bar"><b>上下文与缓存</b><span class="space"></span><button id="pin"></button></div><div id="preview"></div><button class="open">打开完整仪表盘 ↗</button></div>
+          <div class="pill"><button id="badge" aria-label="上下文与缓存"></button><button id="fold" aria-label="折叠用量条">‹</button></div>
+        </div>
+        <button id="send" aria-label="模拟发送">↑</button>
+      </div>
+    </div>
+    <small class="foot">本地原型 · 输入不会发送</small>
+  </main>
+  <section id="panel" aria-label="增强仪表盘">
+    <div class="bar"><strong data-icon="grid">增强仪表盘</strong><span class="space"></span><button id="close" aria-label="关闭仪表盘">×</button></div>
+    <nav></nav>
+    <div id="view"></div>
+  </section>
+</div>
+<script src="app.js"></script>
+</body></html>

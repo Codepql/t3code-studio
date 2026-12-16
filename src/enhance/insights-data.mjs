@@ -10,13 +10,13 @@ export function createInsightsBoard(loadClient, readSummary) {
     return `${y}-${m}-${d}`;
   }
   function recentWindow(days = 7, now = new Date()) {
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const start = new Date(end);
-    start.setDate(end.getDate() - (days - 1));
+    const year = now.getFullYear();
+    const end = days === 'last-year' ? new Date(year - 1, 11, 31) : new Date(year, now.getMonth(), now.getDate());
+    const start = days === 'last-year' ? new Date(year - 1, 0, 1)
+      : days === 'year' ? new Date(year, 0, 1) : days === 'month' ? new Date(year, now.getMonth(), 1) : new Date(end);
+    if (Number.isInteger(days)) start.setDate(end.getDate() - (days - 1));
     const list = [];
-    for (let i = 0; i < days; i++) {
-      const cursor = new Date(start);
-      cursor.setDate(start.getDate() + i);
+    for (const cursor = new Date(start); cursor <= end; cursor.setDate(cursor.getDate() + 1)) {
       list.push(formatDay(cursor));
     }
     let timeZone = 'UTC';
@@ -29,7 +29,7 @@ export function createInsightsBoard(loadClient, readSummary) {
     for (const unsubscribe of record.cleanup) unsubscribe();
   }
   function setEnvironments(environments, days = 7, now = new Date()) {
-    const span = days === 30 ? 30 : 7;
+    const span = [30, 'month', 'year', 'last-year'].includes(days) ? days : 7;
     const window = recentWindow(span, now);
     const windowKey = window.sinceDay + ':' + window.untilDay;
     const desired = new Set(environments.map(entry => entry.id));
@@ -88,8 +88,11 @@ export function readUsageSummary(result, expectedDays = []) {
   const num = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0;
   const text = v => typeof v === 'string' && v.trim() ? v.trim() : null;
   const rows = [];
+  const acceptedDays = new Set(expectedDays);
   for (const bucket of buckets) {
     if (!bucket || typeof bucket !== 'object') continue;
+    const day = text(bucket.day);
+    if (day && acceptedDays.size && !acceptedDays.has(day)) continue;
     const totals = bucket.totals ?? {};
     const uncached = num(totals.uncachedInputTokens);
     const cached = num(totals.cachedInputTokens);
@@ -98,7 +101,7 @@ export function readUsageSummary(result, expectedDays = []) {
     const reasoning = num(totals.reasoningTokens);
     const totalTokens = uncached + cached + cacheWrite + output + reasoning;
     rows.push({
-      day: text(bucket.day),
+      day,
       provider: text(bucket.provider) ?? 'unknown',
       model: text(bucket.model) ?? 'unknown',
       uncached,
@@ -124,7 +127,7 @@ export function aggregateInsights(environments) {
   const daySet = new Set();
   for (const env of ready) for (const d of env.summary.days ?? []) daySet.add(d);
   const dailyMap = new Map([...daySet].sort().map(day => [day, {
-    day, uncached: 0, cached: 0, output: 0, totalTokens: 0, costUsd: 0, records: 0,
+    day, uncached: 0, cached: 0, output: 0, totalTokens: 0, costUsd: 0, records: 0, reported: false,
   }]));
   const modelMap = new Map();
   let totalTokens = 0, uncached = 0, cached = 0, cacheWrite = 0, output = 0;
@@ -146,6 +149,7 @@ export function aggregateInsights(environments) {
           dailyMap.set(row.day, { day: row.day, uncached: 0, cached: 0, output: 0, totalTokens: 0, costUsd: 0, records: 0 });
         }
         const dayEntry = dailyMap.get(row.day);
+        dayEntry.reported = true;
         dayEntry.uncached += row.uncached + row.cacheWrite;
         dayEntry.cached += row.cached;
         dayEntry.output += row.output;
@@ -201,5 +205,6 @@ export function aggregateInsights(environments) {
     daily,
     models,
     environmentCount: ready.length,
+    coverageComplete: ready.length === environments.length,
   };
 }

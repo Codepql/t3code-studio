@@ -1,6 +1,6 @@
 // T3 Code 0.1.14's main sidebar consumes a live thread list before applying
 // project filters or collapsing groups. Read that committed list only.
-export function readAgentActivity(sidebar) {
+export function readAgentActivity(sidebar, includeTopology = false) {
   if (!sidebar) return null;
   const marker = Object.keys(sidebar).find(key => key.startsWith('__reactFiber$'));
   let fiber = marker && sidebar[marker];
@@ -52,12 +52,41 @@ export function readAgentActivity(sidebar) {
         status,
       });
     }
+    let topology;
+    if (includeTopology) {
+      const identity = (environmentId, id) => JSON.stringify([environmentId, id]);
+      const byId = new Map(threads.filter(item => item.archivedAt === null)
+        .map(item => [identity(item.environmentId, item.id), item]));
+      const graph = new Map(rows.map(item => [identity(item.environmentId, item.id), { ...item }]));
+      for (const [id, row] of graph) {
+        const thread = byId.get(id);
+        if (!thread) continue;
+        row.projectId = thread.projectId;
+        const startedAt = Date.parse(thread.latestRun?.startedAt);
+        if (Number.isFinite(startedAt)) row.startedAt = startedAt;
+        const lineage = thread.lineage;
+        if (lineage?.relationshipToParent !== 'subagent' || typeof lineage.parentThreadId !== 'string') continue;
+        const parentId = identity(thread.environmentId, lineage.parentThreadId);
+        const parent = parentId !== id && byId.get(parentId);
+        if (!parent) continue;
+        row.parentId = parent.id;
+        if (!graph.has(parentId)) {
+          const projectKey = parent.environmentId + ':' + parent.projectId;
+          graph.set(parentId, {
+            id: parent.id, environmentId: parent.environmentId, environment: row.environment,
+            projectId: parent.projectId, project: metadata?.[26].get(projectKey) ?? metadata?.[25].get(projectKey)?.title ?? row.project,
+            title: parent.title || '未命名会话', status: 'linked',
+          });
+        }
+      }
+      topology = [...graph.values()];
+    }
     const priority = ['approval', 'input', 'active', 'queued'];
     rows.sort((a, b) => a.environment.localeCompare(b.environment) || a.project.localeCompare(b.project) ||
       priority.indexOf(a.status) - priority.indexOf(b.status));
     const environments = metadata?.[24] instanceof Map ? [...metadata[24]]
       .filter(([id, label]) => typeof id === 'string' && id && typeof label === 'string')
       .map(([id, label]) => ({ id, label })) : [];
-    return { counts, rows, environments };
+    return { counts, rows, environments, ...(includeTopology ? { topology } : {}) };
   }
 }

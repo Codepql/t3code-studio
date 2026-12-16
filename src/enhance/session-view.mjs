@@ -1,5 +1,13 @@
+import { createContextGauge } from './design/context-gauge.mjs';
+import { createAgentGalaxy } from './design/agent-galaxy.mjs';
+import { createAmbientBackground } from './design/ambient-background.mjs';
+import { createThemeLibrary } from './preferences/theme-library.mjs';
+import { createInsightReports, showReportPoster } from './design/reports.mjs';
+import { createIsland, islandCSS } from './design/island.mjs';
+import { createRunTracker } from './session-run.mjs';
+
 // Runs in the desktop renderer. Only the adapter supplies data to this view.
-export function mountSessionDashboard(readUsage, readActivity, taskBoard, translation, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion, updater = null) {
+export function mountSessionDashboard(readUsage, readActivity, taskBoard, translation, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion, updater = null, appearance = null) {
   const composerSelector = '[data-chat-composer-form="true"]';
   const controlsSelector = '[data-chat-composer-resting-controls], [data-chat-composer-footer-controls]';
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -14,6 +22,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     return element;
   };
   const shapes = {
+    approval: 'M12 3l9 4v5c0 4-4 7-9 10-5-3-9-6-9-10V7zM12 8v5m0 3v.1',
+    input: 'M4 4h16v13H9l-5 4zM8 9h8m-8 4h5',
+    active: 'M8 4l12 8-12 8z',
+    queued: 'M6 3h12m-12 18h12M7 3v4l10 10v4M17 3v4L7 17v4',
+    workflows: 'M3 3h6v6H3zM15 15h6v6h-6zM6 9v9h9',
     context: 'M4 12a8 8 0 1 1 16 0 8 8 0 0 1-16 0m8-5v5l3 2',
     tokens: 'M5 7.5 12 4l7 3.5-7 3.5-7-3.5Zm0 4.5 7 3.5 7-3.5m-14 4.5 7 3.5 7-3.5',
     cache: 'M5 12a7 7 0 0 1 12-5l2 2m0-4v4h-4m4 3a7 7 0 0 1-12 5l-2-2m0 4v-4h4',
@@ -22,42 +35,25 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     close: 'm6 6 12 12M6 18 18 6',
     next: 'm9 6 6 6-6 6',
     external: 'M7 17 17 7m0 0H9m8 0v8',
+    github: 'M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.26 5.68.42.36.79 1.07.79 2.16 0 1.56-.01 2.82-.01 3.2 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z',
     insights: 'M4 19h16M7 16v-5m5 5V7m5 9v-8',
     empty: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Zm4 5h8m-6 3h4',
   };
+  const filledShapes = new Set(['github']);
   function icon(name) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
+    if (filledShapes.has(name)) svg.setAttribute('class', 'filled');
     path.setAttribute('d', shapes[name]);
     svg.append(path);
     return svg;
   }
-  function progressRing(ratio, tone) {
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 18 18');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.classList.add('ring');
-    if (tone) svg.dataset.tone = tone;
-    const radius = 6.5;
-    const circumference = 2 * Math.PI * radius;
-    const clamped = Math.max(0, Math.min(1, ratio ?? 0));
-    const track = document.createElementNS(ns, 'circle');
-    track.setAttribute('cx', '9');
-    track.setAttribute('cy', '9');
-    track.setAttribute('r', String(radius));
-    track.classList.add('ring-track');
-    const arc = document.createElementNS(ns, 'circle');
-    arc.setAttribute('cx', '9');
-    arc.setAttribute('cy', '9');
-    arc.setAttribute('r', String(radius));
-    arc.setAttribute('stroke-dasharray', `${(clamped * circumference).toFixed(2)} ${circumference.toFixed(2)}`);
-    arc.classList.add('ring-fill');
-    svg.append(track, arc);
-    return svg;
-  }
+  const trackRun = createRunTracker();
+  const effectEnabled = key => appearance?.value.motion !== 'zen' && appearance?.value.effects?.[key] !== false;
+  const island = createIsland(make, effectEnabled);
+  let run = trackRun(null), composing = false;
   const usageTone = rate => rate == null ? 'normal' : rate >= .9 ? 'urgent' : rate >= .72 ? 'warn' : 'ok';
   const quotaTone = remaining => remaining == null ? 'normal' : remaining <= .1 ? 'urgent' : remaining <= .25 ? 'warn' : 'ok';
   const cacheTone = rate => rate == null ? 'normal' : rate >= .5 ? 'ok' : rate >= .2 ? 'normal' : 'warn';
@@ -80,16 +76,19 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       --enhance-cache: light-dark(#059669, #34d399);
       --enhance-output: light-dark(#7c3aed, #a78bfa);
       color: var(--enhance-text);
-      font: 12px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 12px/1.45 var(--enhance-font, system-ui, sans-serif);
+      font-variant-numeric: tabular-nums;
     }
     button { font: inherit; color: inherit; cursor: pointer; }
-    button:focus-visible, a:focus-visible { outline: 2px solid var(--enhance-accent); outline-offset: 2px; }
+    button:focus-visible, a:focus-visible { outline: 2px solid var(--enhance-focus,var(--enhance-accent)); outline-offset: 2px; }
     svg { width: 14px; height: 14px; flex: none; stroke: currentColor; stroke-width: 1.7; fill: none;
       stroke-linecap: round; stroke-linejoin: round; }
+    svg.filled { fill: currentColor; stroke: none; }
     .entry { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0;
       max-width: 100%; min-height: 27px; box-sizing: border-box; padding: 3px 8px; border: 1px solid transparent;
       border-radius: 8px; background: transparent; font-variant-numeric: tabular-nums;
-      transition: background 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
+      transition-property: background-color, color, border-color, box-shadow;
+      transition-duration: var(--enhance-speed,150ms); transition-timing-function: var(--enhance-ease,ease); }
     .sidebar { display: flex; justify-content: flex-start; width: calc(100% - 12px); margin: 4px 6px 6px;
       padding: 6px 9px; min-height: 32px; text-align: start; color: var(--enhance-muted); border-radius: 9px; }
     .sidebar svg { color: var(--enhance-accent); }
@@ -138,13 +137,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .metric[data-tone="ok"] b, .metric[data-tone="ok"] svg { color: var(--enhance-ok); }
     .metric[data-tone="warn"] b, .metric[data-tone="warn"] svg { color: var(--enhance-warn); }
     .metric[data-tone="urgent"] b, .metric[data-tone="urgent"] svg { color: var(--enhance-danger); }
-    .ring { width: 13px; height: 13px; transform: rotate(-90deg); }
-    .ring-track { fill: none; stroke: var(--enhance-border-strong); stroke-width: 2.2; }
-    .ring-fill { fill: none; stroke: var(--enhance-accent); stroke-width: 2.2; stroke-linecap: round;
-      transition: stroke-dasharray 220ms ease, stroke 180ms ease; }
-    .ring[data-tone="ok"] .ring-fill { stroke: var(--enhance-ok); }
-    .ring[data-tone="warn"] .ring-fill { stroke: var(--enhance-warn); }
-    .ring[data-tone="urgent"] .ring-fill { stroke: var(--enhance-danger); }
+    .usage-strip[data-collapsed] .metric:not([data-kind="quota"]) { display: none; }
     :host([data-density="compact"]) .metric[data-kind="cache"]:not(:first-child) { display: none; }
     @media (hover: hover) {
       .entry:hover { background: var(--enhance-fill); color: var(--enhance-text); }
@@ -154,6 +147,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       .entry, .ring-fill, .meter > span { transition: none !important; }
       .pulse-dot { animation: none !important; }
     }
+    .usage-strip, .usage-strip:has(.fold[aria-expanded="true"]), .entry.sidebar {
+      background: var(--enhance-surface, var(--enhance-bg)); border-color: var(--enhance-edge, var(--enhance-border)); }
+    .entry.sidebar:hover, .entry.sidebar[aria-expanded="true"] {
+      background: var(--enhance-card); border-color: var(--enhance-accent); }
     @media (forced-colors: active) { .entry { border-color: ButtonText; } }
   `;
   function entry(label, className) {
@@ -170,6 +167,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   }
   const inline = entry('会话用量', 'entry summary');
   inline.host.id = 't3code-enhance-session-usage';
+  inline.host.shadowRoot.append(make('style', islandCSS));
   const strip = make('div', '', 'usage-strip');
   const fold = make('button', '', 'entry fold');
   fold.type = 'button';
@@ -199,7 +197,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     try { localStorage.setItem(collapsedKey, String(collapsed)); }
     catch { /* Keep the selection for this session. */ }
   });
-  const sidebar = entry('增强仪表盘', 'entry sidebar');
+  const sidebar = entry('星空驾驶舱', 'entry sidebar');
   sidebar.host.id = 't3code-enhance-dashboard-entry';
   const panelHost = make('div');
   panelHost.id = 't3code-enhance-dashboard-panel';
@@ -212,12 +210,72 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     }
   `);
   const root = panelHost.attachShadow({ mode: 'open' });
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const animations = new Map();
+  let copyTimer, spotlight, audio, audioTimer;
+  function stopAudio() {
+    clearTimeout(audioTimer);
+    if (audio) void audio.close().catch(() => {});
+    audio = undefined;
+  }
+  function completionSound(key, runId) {
+    if (!appearance?.value.sound || !key || !runId || document.hidden || !document.hasFocus()) return;
+    const play = () => {
+      if (!appearance.value.sound || !inline.host.isConnected || document.hidden || !document.hasFocus()) return;
+      try {
+        const storageKey = 't3code-enhance:played-runs';
+        const receipt = JSON.stringify([key, runId]);
+        const stored = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        const recent = Array.isArray(stored) ? stored : [];
+        if (recent.includes(receipt) || !window.AudioContext) return;
+        localStorage.setItem(storageKey, JSON.stringify([...recent.slice(-63), receipt]));
+        stopAudio();
+        audio = new AudioContext();
+        const start = audio.currentTime;
+        const gain = audio.createGain();
+        gain.connect(audio.destination);
+        gain.gain.setValueAtTime(.0001, start);
+        gain.gain.exponentialRampToValueAtTime(.06, start + .03);
+        gain.gain.exponentialRampToValueAtTime(.0001, start + .27);
+        for (const [frequency, offset] of [[660, 0], [990, .08]]) {
+          const tone = audio.createOscillator();
+          tone.frequency.value = frequency;
+          tone.connect(gain);
+          tone.start(start + offset);
+          tone.stop(start + .28);
+        }
+        void audio.resume().catch(() => {});
+        audioTimer = setTimeout(stopAudio, 510);
+      } catch { stopAudio(); }
+    };
+    if (navigator.locks?.request) {
+      void navigator.locks.request('t3code-enhance:completion-audio', play).catch(() => {});
+    } else play();
+  }
+  function playMotion(key, node, frames, duration) {
+    animations.get(key)?.cancel();
+    if (!effectEnabled('flow') || reducedMotion.matches || document.hidden || !node.animate) return;
+    const motion = node.animate(frames, { duration, easing: 'cubic-bezier(.18,.76,.27,1)' });
+    animations.set(key, motion);
+    motion.onfinish = motion.oncancel = () => {
+      if (animations.get(key) === motion) animations.delete(key);
+    };
+  }
+  function clearSpotlight() {
+    spotlight?.removeAttribute('data-spotlight');
+    spotlight = null;
+  }
+  function clearMotion() {
+    for (const motion of animations.values()) motion.cancel();
+    animations.clear();
+    clearSpotlight();
+  }
   const panel = make('section', '', 'panel');
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', '增强仪表盘');
+  panel.setAttribute('aria-label', '星空驾驶舱');
   panel.tabIndex = -1;
   const heading = make('header');
-  const title = make('strong', '增强仪表盘');
+  const title = make('strong', '星空驾驶舱');
   const brandIcon = make('span', '', 'brand-icon');
   brandIcon.append(icon('dashboard'));
   const headerTitle = make('div', '', 'heading-title');
@@ -232,12 +290,301 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   close.replaceChildren(icon('close'), make('span', '关闭', 'sr-only'));
   close.setAttribute('aria-label', '关闭');
   close.type = 'button';
-  headerActions.append(language, close);
+  const appearanceButton = make('button', '外观', 'entry appearance');
+  appearanceButton.type = 'button';
+  appearanceButton.hidden = !appearance;
+  appearanceButton.setAttribute('aria-controls', 'appearance-settings');
+  const settings = make('div', '', 'appearance-settings');
+  settings.id = 'appearance-settings';
+  const ambient = appearance ? createAmbientBackground() : null;
+  function showSettings(open) {
+    if (!open) {
+      ambient?.cancel();
+      appearance?.cancel();
+    }
+    settings.hidden = !open;
+    appearanceButton.setAttribute('aria-expanded', String(open));
+  }
+  showSettings(false);
+  let unsubscribe;
+  if (appearance) {
+    function picker(label, options) {
+      const group = make('div', '', 'choices');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', label);
+      for (const [value, text] of Object.entries(options)) {
+        const button = make('button', text, 'entry');
+        button.type = 'button';
+        button.value = value;
+        group.append(button);
+      }
+      settings.append(group);
+      return group;
+    }
+    const theme = picker('主题', Object.fromEntries(Object.entries(appearance.themes).map(([key, item]) => [key, item.label])));
+    for (const button of theme.children) {
+      const swatch = make('span', '', 'swatch');
+      const { accent, cache } = appearance.themes[button.value];
+      swatch.style.background = 'linear-gradient(135deg, light-dark(' + accent.join() + '), light-dark(' + cache.join() + '))';
+      button.prepend(swatch);
+    }
+    const mode = picker('明暗模式', { auto: '跟随宿主', light: '浅色', dark: '深色' });
+    const intensity = picker('动效强度', { zen: 'Zen 节能', pro: 'Pro 标准', ultra: 'Ultra 极致' });
+    const material = picker('材质', { glass: '磨砂玻璃', solid: '实色' });
+    const sliders = new Map();
+    for (const [key, text, min, max, unit] of [
+      ['transparency','背景透明度',0,20,'%'], ['blur','背景模糊',0,24,'px'],
+      ['glow','环境光',0,24,'%'], ['radius','圆角',4,24,'px'], ['backgroundStrength','背景强度',0,35,'%'],
+    ]) {
+      const label = make('label', '', 'appearance-slider');
+      const input = make('input');
+      input.type = 'range';
+      input.min = min;
+      input.max = max;
+      input.setAttribute('aria-label', text);
+      const value = make('output');
+      label.append(make('span', text), input, value);
+      settings.append(label);
+      sliders.set(key, { input, value, unit });
+      input.oninput = () => save({ ...appearance.value, [key]: Number(input.value) });
+    }
+    const switches = new Map();
+    const toggles = make('div', '', 'choices');
+    toggles.setAttribute('role', 'group');
+    toggles.setAttribute('aria-label', '独立效果');
+    for (const [key, label] of [
+      ['orbit','能量环'], ['flow','流光与过渡'], ['numbers','数字滚动'], ['spotlight','鼠标高光'],
+      ['particles','粒子'], ['celebration','完成光波'], ['sound','任务完成提示音'],
+    ]) {
+      const button = make('button', label, 'entry');
+      button.type = 'button';
+      button.onclick = () => {
+        const { effects, sound } = appearance.value;
+        if (key === 'sound') save({ ...appearance.value, sound: !sound });
+        else save({ ...appearance.value, effects: { ...effects, [key]: effects?.[key] === false } });
+      };
+      switches.set(key, button);
+      toggles.append(button);
+    }
+    settings.append(toggles);
+    const reset = make('button', '恢复默认', 'entry');
+    const apply = make('button', '保存外观', 'entry');
+    const cancel = make('button', '取消预览', 'entry');
+    reset.type = apply.type = cancel.type = 'button';
+    const notice = make('span');
+    notice.setAttribute('role', 'status');
+    const background = picker('动态背景', {
+      off:'关闭背景', aurora:'极光流体', stars:'星空', grid:'点阵', matrix:'数字雨', particles:'漂浮微粒', contours:'等高线',
+    });
+    for (const button of background.children) button.onclick = () => save({
+      ...appearance.value, background: button.value,
+    });
+    const backdrop = make('div', '', 'choices');
+    const pauseBackground = make('button', '暂停背景', 'entry');
+    const maskBackground = make('button', '边缘遮罩', 'entry');
+    const pickWallpaper = make('button', '选择本地壁纸', 'entry');
+    pauseBackground.type = maskBackground.type = pickWallpaper.type = 'button';
+    pauseBackground.onclick = () => save({ ...appearance.value, backgroundPaused: !appearance.value.backgroundPaused });
+    maskBackground.onclick = () => save({ ...appearance.value, backgroundMask: appearance.value.backgroundMask === false });
+    const wallpaper = make('input');
+    wallpaper.type = 'file';
+    wallpaper.accept = 'image/png,image/jpeg,image/webp';
+    wallpaper.hidden = true;
+    pickWallpaper.onclick = () => wallpaper.click();
+    wallpaper.onchange = async () => {
+      const file = wallpaper.files?.[0];
+      wallpaper.value = '';
+      if (!file) return;
+      try {
+        if (await ambient.previewWallpaper(file) && !settings.hidden) save({ ...appearance.value, background: 'wallpaper' });
+      } catch (error) { if (!settings.hidden) notice.textContent = error.message || '壁纸无法打开'; }
+    };
+    backdrop.append(pauseBackground, maskBackground, pickWallpaper, wallpaper);
+    settings.append(backdrop);
+
+    const library = createThemeLibrary(appearance);
+    const libraryPanel = make('details', '', 'theme-library');
+    libraryPanel.append(make('summary', '本地主题库'));
+    const name = make('input');
+    name.type = 'text';
+    name.maxLength = 48;
+    name.placeholder = '主题名称';
+    name.setAttribute('aria-label', '主题名称');
+    const saved = make('select');
+    saved.setAttribute('aria-label', '已保存主题');
+    const themeFile = make('input');
+    themeFile.type = 'file';
+    themeFile.accept = '.json,application/json';
+    themeFile.hidden = true;
+    const libraryActions = make('div', '', 'choices');
+    function libraryButton(label, action) {
+      const button = make('button', label, 'entry');
+      button.type = 'button';
+      button.onclick = async () => {
+        try { await action(); }
+        catch (error) {
+          if (error?.name !== 'AbortError') notice.textContent = error instanceof SyntaxError ? '主题文件格式无效' : error.message;
+        }
+      };
+      libraryActions.append(button);
+      return button;
+    }
+    function refreshLibrary() {
+      saved.replaceChildren(new Option('选择已保存主题', ''));
+      for (const entry of library.saved) saved.append(new Option(entry.name, entry.name));
+    }
+    function selectTheme(entry) {
+      name.value = entry.name;
+      ambient.cancel();
+      save(entry.appearance);
+    }
+    saved.onchange = () => {
+      const entry = library.saved.find(item => item.name === saved.value);
+      if (entry) selectTheme(entry);
+    };
+    themeFile.onchange = async () => {
+      const file = themeFile.files?.[0];
+      themeFile.value = '';
+      if (!file) return;
+      try {
+        const entry = await library.parseFile(file);
+        if (!settings.hidden) selectTheme(entry);
+      } catch (error) { if (!settings.hidden) notice.textContent = error instanceof SyntaxError ? '主题文件格式无效' : error.message; }
+    };
+    libraryButton('导入 JSON', () => themeFile.click());
+    const portable = () => library.portable(name.value.trim() || appearance.themes[appearance.value.theme].label, appearance.value);
+    libraryButton('收藏当前外观', () => {
+      const entry = portable();
+      library.save(entry);
+      refreshLibrary();
+      saved.value = entry.name;
+      notice.textContent = '已保存到本地主题库';
+    });
+    libraryButton('导出 JSON', () => library.export(portable()));
+    libraryButton('移除收藏', () => {
+      if (!saved.value) return;
+      library.remove(saved.value);
+      refreshLibrary();
+      notice.textContent = '已移除收藏';
+    });
+    refreshLibrary();
+    const tintControls = make('div', '', 'choices theme-tints');
+    const colorInputs = ['浅色光晕','深色光晕'].map(label => {
+      const wrapper = make('label', label);
+      const field = make('input');
+      field.type = 'color';
+      field.setAttribute('aria-label', label);
+      field.oninput = () => save({ ...appearance.value, tint: colorInputs.map(input => input.value) });
+      wrapper.append(field);
+      tintControls.append(wrapper);
+      return field;
+    });
+    const tintReset = make('button', '还原主题光晕', 'entry');
+    tintReset.type = 'button';
+    tintReset.onclick = () => save({ ...appearance.value, tint: undefined });
+    tintControls.append(tintReset);
+    libraryPanel.append(name, saved, themeFile, tintControls, libraryActions);
+    settings.append(libraryPanel);
+    const actions = make('div', '', 'appearance-actions');
+    actions.append(notice, reset, cancel, apply);
+    settings.append(actions);
+    function syncAppearance() {
+      const value = appearance.value;
+      ambient.apply(value);
+      for (const [index, field] of colorInputs.entries()) {
+        field.value = (value.tint ?? appearance.themes[value.theme].accent)[index];
+      }
+      const zen = value.motion === 'zen';
+      for (const button of background.children) button.setAttribute('aria-pressed', String(button.value === (value.background ?? 'off')));
+      pauseBackground.setAttribute('aria-pressed', String(Boolean(value.backgroundPaused)));
+      maskBackground.setAttribute('aria-pressed', String(value.backgroundMask !== false));
+      pickWallpaper.setAttribute('aria-pressed', String(value.background === 'wallpaper'));
+      for (const host of [inline.host, panelHost]) {
+        host.toggleAttribute('data-ultra', value.motion === 'ultra');
+        host.toggleAttribute('data-zen', zen);
+        for (const key of ['orbit','flow','particles','celebration']) {
+          host.toggleAttribute('data-no-' + key, !effectEnabled(key));
+        }
+      }
+      if (!value.sound) stopAudio();
+      for (const [key, group] of Object.entries({ theme, mode, material, motion: intensity })) {
+        const selection = value[key] ?? (key === 'motion' ? 'pro' : 'glass');
+        for (const button of group.children) {
+          button.setAttribute('aria-pressed', String(button.value === selection));
+        }
+      }
+      const defaults = { transparency: 0, blur: 10, backgroundStrength: 16, glow: appearance.themes[value.theme].glow,
+        radius: appearance.themes[value.theme].radius };
+      for (const [key, slider] of sliders) {
+        slider.input.disabled = key === 'backgroundStrength' ? zen || !value.background : key !== 'radius' && (zen || value.material === 'solid');
+        const number = value[key] ?? defaults[key];
+        slider.input.value = number;
+        slider.value.textContent = number + slider.unit;
+      }
+      for (const [key, button] of switches) {
+        button.disabled = zen && key !== 'sound';
+        button.setAttribute('aria-pressed', String(key === 'sound' ? Boolean(value.sound) : effectEnabled(key)));
+      }
+    }
+    function save(value) {
+      appearance.preview(value);
+      notice.textContent = '正在预览';
+    }
+    for (const [key, group] of Object.entries({ material, motion: intensity })) {
+      for (const button of group.children) button.onclick = () => save({ ...appearance.value, [key]: button.value });
+    }
+    for (const [key, group] of Object.entries({ theme, mode })) {
+      for (const button of group.children) {
+        button.onclick = () => {
+          if (appearance.value[key] === button.value) return;
+          save({ ...appearance.value, [key]: button.value });
+          const bounds = panel.getBoundingClientRect();
+          const origin = button.getBoundingClientRect();
+          const center = (origin.left + origin.width / 2 - bounds.left) + 'px ' +
+            (origin.top + origin.height / 2 - bounds.top) + 'px';
+          const radius = Math.ceil(Math.hypot(bounds.width, bounds.height));
+          if (globalThis.CSS?.supports('clip-path', 'circle(20px at 0px 0px)')) {
+            playMotion('theme', panel, [{ clipPath: 'circle(24px at ' + center + ')' },
+              { clipPath: 'circle(' + radius + 'px at ' + center + ')' }], 280);
+          } else playMotion('theme', panel, [{ opacity: .7 }, { opacity: 1 }], 160);
+        };
+      }
+    }
+    reset.onclick = () => { ambient.cancel(); save(null); };
+    cancel.onclick = () => { ambient.cancel(); appearance.cancel(); notice.textContent = ''; };
+    apply.onclick = async () => {
+      const value = appearance.value;
+      apply.disabled = true;
+      try {
+        if (value.background === 'wallpaper') await ambient.commit();
+        else ambient.cancel();
+        if (settings.hidden || appearance.value !== value) return;
+        notice.textContent = appearance.save(value) ? '外观已保存' : '仅本窗口生效';
+      } catch { notice.textContent = '无法保存壁纸，当前预览仍可取消。'; }
+      finally { apply.disabled = false; }
+    };
+    unsubscribe = appearance.subscribe(() => { clearMotion(); island.stop(); syncAppearance(); });
+    syncAppearance();
+    appearanceButton.onclick = () => { notice.textContent = ''; showSettings(settings.hidden); position(); };
+  }
+  headerActions.append(appearanceButton, language, close);
   heading.append(headerTitle, headerActions);
   const content = make('div', '', 'content');
+  content.onpointermove = event => {
+    if (event.pointerType !== 'mouse' || reducedMotion.matches || !effectEnabled('spotlight')) return;
+    const card = event.target.closest('.bento-card');
+    if (card !== spotlight) clearSpotlight();
+    if (!card) return;
+    spotlight = card;
+    const bounds = card.getBoundingClientRect();
+    card.style.setProperty('--light-x', (event.clientX - bounds.left) + 'px');
+    card.style.setProperty('--light-y', (event.clientY - bounds.top) + 'px');
+    card.setAttribute('data-spotlight', '');
+  };
+  content.onpointerleave = clearSpotlight;
   const views = make('div', '', 'views');
   views.setAttribute('role', 'group');
-  views.setAttribute('aria-label', '仪表盘视图');
+  views.setAttribute('aria-label', '星空驾驶舱视图');
   const overviewButton = make('button', '当前', 'entry');
   overviewButton.title = '当前会话用量';
   const historyButton = make('button', '历史', 'entry');
@@ -249,12 +596,14 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   const tasksButton = make('button', '任务', 'entry');
   tasksButton.title = '定时任务与工作流看板';
   overviewButton.type = historyButton.type = insightsButton.type = activityButton.type = tasksButton.type = 'button';
-  views.append(overviewButton, historyButton, insightsButton, activityButton, tasksButton);
+  const marker = make('span', '', 'view-marker');
+  marker.setAttribute('aria-hidden', 'true');
+  views.append(overviewButton, historyButton, insightsButton, activityButton, tasksButton, marker);
   const footer = make('footer');
   const official = make('button', '官方用量', 'entry official');
   official.type = 'button';
   official.hidden = true;
-  const expand = make('button', '打开完整仪表盘', 'entry expand');
+  const expand = make('button', '打开星空驾驶舱', 'entry expand');
   expand.type = 'button';
   expand.append(icon('next'));
   const links = make('div', '', 'links');
@@ -262,6 +611,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   github.href = 'https://github.com/Codepql/t3code-zh-cn';
   github.target = '_blank';
   github.rel = 'noopener noreferrer';
+  github.prepend(icon('github'));
   github.append(icon('external'));
   const check = make('button', '检查更新', 'entry');
   check.type = 'button';
@@ -325,6 +675,12 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     try {
       await navigator.clipboard.writeText(command.textContent);
       message.textContent = '已复制，请退出 T3 Code 后在终端运行。';
+      clearTimeout(copyTimer);
+      const checkmark = make('span', '✓', 'copy-check');
+      checkmark.setAttribute('aria-hidden', 'true');
+      copy.replaceChildren(checkmark, '已复制');
+      playMotion('copy', checkmark, [{ scale: .5, opacity: 0 }, { scale: 1, opacity: 1 }], 190);
+      copyTimer = setTimeout(() => { copy.textContent = '复制升级命令'; }, 1600);
     } catch {
       command.hidden = false;
       message.textContent = '请手动复制，退出 T3 Code 后在终端运行。';
@@ -392,14 +748,120 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     }
   }
   check.addEventListener('click', () => checkVersion(true));
-  footer.append(result, links, official, expand);
-  panel.append(heading, views, content, footer);
+  const monitorButton = make('button', '桌面悬浮窗', 'entry monitor-button');
+  monitorButton.type = 'button';
+  monitorButton.hidden = !updater?.monitor;
+  monitorButton.setAttribute('aria-pressed', 'false');
+  const monitorStatus = make('p', '', 'footnote monitor-status');
+  monitorStatus.setAttribute('role', 'status');
+  monitorStatus.hidden = true;
+  const monitorSection = make('div', '', 'monitor-section');
+  monitorSection.hidden = !updater?.monitor;
+  monitorSection.append(monitorButton, monitorStatus);
+  let monitorOwner, monitorActive = false, monitorBusy = false, monitorDisposed = false;
+  const sampleMonitorRun = createRunTracker();
+  function updateMonitorControls(text = '') {
+    monitorButton.textContent = monitorActive ? '关闭桌面悬浮窗' : '桌面悬浮窗';
+    monitorButton.setAttribute('aria-pressed', String(monitorActive));
+    monitorStatus.textContent = text;
+    monitorStatus.hidden = !text;
+  }
+  async function monitorRequest(action, sample, active = 0) {
+    const owner = monitorOwner;
+    if (!owner) return false;
+    const headers = { 'X-T3ZH-Key': updater.token, 'X-T3ZH-Monitor': owner, 'X-T3ZH-Action': action };
+    if (sample) {
+      headers['X-T3ZH-Phase'] = sample.phase;
+      headers['X-T3ZH-Elapsed'] = sample.elapsed == null ? '-' : String(Math.min(9999999, sample.elapsed));
+      headers['X-T3ZH-Active'] = String(Math.min(99999, active));
+    }
+    try {
+      const response = await fetch('http://127.0.0.1:' + updater.port + '/monitor', {
+        method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
+        headers, signal: AbortSignal.timeout(action === 'open' ? 8000 : 3400), keepalive: action === 'close',
+      });
+      return response.ok;
+    } catch { return false; }
+  }
+  monitorButton.onclick = async () => {
+    if (monitorBusy) return;
+    monitorBusy = monitorButton.disabled = true;
+    if (monitorActive) {
+      monitorActive = false;
+      await monitorRequest('close');
+      updateMonitorControls();
+    } else {
+      monitorOwner ??= crypto.randomUUID();
+      updateMonitorControls('正在打开桌面悬浮窗…');
+      const opened = await monitorRequest('open');
+      if (!monitorDisposed) {
+        monitorActive = opened;
+        updateMonitorControls(opened ? '' : '桌面悬浮窗暂不可用，可继续使用应用内浮层。');
+      }
+    }
+    monitorBusy = monitorButton.disabled = false;
+    syncTimer();
+  };
+  function pushMonitor(sample, state) {
+    if (!monitorActive || monitorBusy) return;
+    const count = state?.counts;
+    const total = (count?.active ?? 0) + (count?.queued ?? 0) + (count?.approval ?? 0) + (count?.input ?? 0);
+    monitorBusy = true;
+    void monitorRequest('sample', sample, total).then(ok => {
+      monitorBusy = false;
+      if (!ok && !monitorDisposed) {
+        monitorActive = false;
+        updateMonitorControls('桌面悬浮窗已关闭或断开。');
+        syncTimer();
+      }
+    });
+  }
+  function closeDesktopMonitor() {
+    if (!monitorOwner) return;
+    monitorDisposed = true;
+    monitorActive = false;
+    void monitorRequest('close');
+    syncTimer();
+  }
+  footer.append(result, links, official, monitorSection, expand);
+  panel.append(heading, settings, views, content, footer);
   root.append(make('style', style + `
     .panel { box-sizing: border-box; width: min(456px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
-      display: flex; flex-direction: column; overflow: hidden; border-radius: 16px;
-      color: var(--enhance-text); background: var(--enhance-bg);
+      display: flex; flex-direction: column; overflow: hidden; border-radius: var(--enhance-radius,16px);
+      color: var(--enhance-text); background: var(--enhance-surface, var(--enhance-bg));
       border: 1px solid var(--enhance-border-strong);
-      box-shadow: 0 20px 50px oklch(0 0 0 / .18), 0 4px 12px oklch(0 0 0 / .08); }
+      box-shadow: var(--enhance-shadow,0 16px 44px #0003); }
+    .panel[data-mode="quick"] :is(.appearance,.monitor-section) { display:none; }
+    .monitor-section { display: grid; gap: 3px; max-width: 100%; }
+    .monitor-button { color: var(--enhance-accent); font-size: 11px; }
+    .appearance { color: var(--enhance-accent); padding: 3px 6px; }
+    .appearance-settings { margin: 0 12px 10px; padding: 8px; max-height: 46dvh;
+      flex-shrink: 0; border: 1px solid var(--enhance-edge);
+      border-radius: var(--enhance-radius); background: var(--enhance-bg); overflow: auto; }
+    .choices { display: flex; flex-wrap: wrap; gap: var(--enhance-space); margin-bottom: 6px; }
+    .choices button { flex: 1 0 auto; font-size: 11px; padding: 4px; gap: 4px; color: var(--enhance-muted); }
+    .choices [aria-pressed="true"], .appearance[aria-expanded="true"] {
+      color: var(--enhance-accent); background: var(--enhance-fill); border-color: var(--enhance-edge); }
+    .choices [aria-pressed="true"] { box-shadow: inset 0 -2px var(--enhance-accent); }
+    .swatch { width: 10px; height: 10px; border-radius: 50%; }
+    .appearance-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+      font-size: 11px; color: var(--enhance-muted); }
+    .appearance-actions [role="status"] { margin-inline-end: auto; }
+    .appearance-slider { display: grid; grid-template-columns: 6em minmax(0,1fr) 3em; align-items: center;
+      gap: 6px; margin-block: 5px; }
+    .appearance-slider input { width: 100%; margin: 0; accent-color: var(--enhance-accent); }
+    .appearance-slider output { text-align: end; }
+    .theme-library { border: 1px solid var(--enhance-edge); padding: 6px; border-radius: 8px; margin-block: 7px; }
+    .theme-library summary { cursor: pointer; color: var(--enhance-accent); }
+    .theme-library :is(input[type="text"],select) { display: block; box-sizing: border-box; width: 100%;
+      margin: 5px 0; padding: 4px; border-radius: 6px; border: 1px solid var(--enhance-edge);
+      color: var(--enhance-text); background: var(--enhance-bg); font: inherit; }
+    .theme-tints label { display: inline-flex; align-items: center; gap: 3px; }
+    .theme-tints input { width: 24px; padding: 0; }
+    .choices button:disabled { opacity: .52; cursor: default; }
+    :host([data-no-orbit]) .context-gauge .orbit, :host([data-no-flow]) .signal-stage * { animation: none; }
+    :host([data-no-flow]) :is(.view-marker,.entry) { transition: none; }
+    :host([data-no-flow]) .entry:active { scale: 1; }
     .panel[data-mode="quick"] { width: min(364px, calc(100vw - 24px)); }
     :host([data-docked="true"]) .panel { width: ${dockWidth}; height: calc(100dvh - 40px); max-height: none;
       border-block-end: 0; border-inline-end: 0; border-radius: 14px 0 0 0;
@@ -407,7 +869,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       box-shadow: -8px 0 28px oklch(0 0 0 / .08); }
     :host([data-docked="true"]) .content { flex: 1; }
     .panel:focus { outline: none; }
-    header { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
       padding: 12px 14px 10px; }
     .heading-title, .heading-actions { display: flex; align-items: center; gap: 8px; }
     .brand-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
@@ -458,6 +920,55 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .panel[data-mode="quick"] > .views, .panel[data-mode="quick"] .language,
     .panel:not([data-mode="quick"]) .expand { display: none; }
 
+    .content > * { flex-shrink: 0; }
+    .content { overflow-wrap: anywhere; }
+    .views { position: relative; }
+    .view-marker { position: absolute; inset: auto auto 0 0; width: 20%; height: 2px;
+      pointer-events: none; background: var(--enhance-accent);
+      transform: translateX(calc(100% * var(--view-index, 0))); }
+    .copy-check { color: var(--enhance-ok); }
+    .bento-card[data-spotlight] { background: radial-gradient(circle at var(--light-x) var(--light-y),
+        color-mix(in srgb,var(--enhance-accent) 17%,transparent),transparent 140px),var(--enhance-card); }
+    @media (prefers-reduced-motion: no-preference) {
+      .view-marker { transition: transform 240ms cubic-bezier(.2,.75,.3,1); }
+      .entry { transition-property: scale, background-color, color, border-color, box-shadow; }
+      .entry:active { scale: .96; }
+    }
+    :host([data-suspended]) :is(.orbit,.pulse-dot) { animation-play-state: paused; }
+    .panel[data-mode="full"] .views { padding: 0; background: none; border: 0;
+      border-bottom: 1px solid var(--enhance-border); border-radius: 0; }
+    .panel[data-mode="full"] .views .entry { border: 0; border-radius: 0; padding-block: 8px; }
+    .panel[data-mode="full"] .views [aria-pressed="true"] { color: var(--enhance-accent);
+      background: none; box-shadow: none; }
+    .context-gauge { display: flex; align-items: center; justify-content: center;
+      flex-direction: column; position: relative; isolation: isolate; margin: -8px auto;
+      width: min(100%, clamp(190px, 28dvh, 272px)); aspect-ratio: 1; container-type: inline-size;
+      background: radial-gradient(circle, transparent 30%, color-mix(in srgb,var(--enhance-accent) 10%,transparent) 53%,transparent 70%);
+      color: var(--enhance-muted); }
+    .panel[data-mode="quick"] .context-gauge { width: min(100%, 162px); }
+    .panel[data-mode="quick"] .context-gauge strong { font-size: 21px; }
+    .context-gauge > svg { position: absolute; inset: 0; width: 100%; height: 100%; stroke: none;
+      filter: drop-shadow(0 0 4px color-mix(in srgb,var(--enhance-accent) 30%,transparent)); z-index: -1; }
+    .context-gauge .orbit { stroke-width: .8; opacity: .65; transform-origin: 0 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      .context-gauge .orbit { animation: orbit 32s linear infinite; }
+      @keyframes orbit { to { transform: rotate(360deg); } }
+    }
+    .context-gauge strong { font-size: 13cqi; font-weight: 600; color: var(--enhance-text); line-height: 1.25; }
+    .context-gauge span { font-size: clamp(10px,4.6cqi,12px); }
+    .context-arc { stroke-width: 6; stroke: var(--enhance-accent); }
+    .context-gauge[data-tone="warn"] .context-arc { stroke: var(--enhance-warn); }
+    .context-gauge[data-tone="urgent"] .context-arc { stroke: var(--enhance-danger); }
+    .panel[data-mode="full"] .usage-tile strong { font-size: 19px; }
+    .panel[data-mode="full"] :is(.bento-card,.usage-tile,.kpi-box) {
+      box-shadow: inset 0 1px 0 light-dark(#fff9,#ffffff09);
+      background: linear-gradient(130deg,light-dark(#ffffff75,#ffffff06),transparent 70%),var(--enhance-card); }
+    @supports (backdrop-filter: blur(1px)) {
+      .panel { backdrop-filter: blur(var(--enhance-blur,10px)); }
+    }
+    .panel[data-mode="full"] .usage-tile { padding: 10px 12px; }
+    .quota-label { overflow-wrap: anywhere; }
+    .quota .meter > span { background-image: linear-gradient(90deg,transparent,#fff3); }
     /* Bento Cards & Typography */
     .model-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .model-pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px;
@@ -465,7 +976,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       font-size: 11px; color: var(--enhance-text); font-weight: 550; overflow: hidden; }
     .model-pill .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--enhance-accent); flex: none; }
     .model-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .bento-card { padding: 11px 12px; border-radius: 12px; background: var(--enhance-card);
+    .bento-card { padding: 11px 12px; border-radius: var(--enhance-radius,12px); background: var(--enhance-card);
       border: 1px solid var(--enhance-border); display: flex; flex-direction: column; gap: 8px; }
     .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .card-title { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
@@ -485,7 +996,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       border-color: color-mix(in srgb, var(--enhance-danger) 26%, transparent); }
     .usage-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 7px; }
     .usage-tile { padding: 9px 10px; background: var(--enhance-card); border: 1px solid var(--enhance-border);
-      border-radius: 11px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+      border-radius: var(--enhance-radius,11px); min-width: 0; display: flex; flex-direction: column; gap: 4px; }
     .usage-tile .tile-label { display: inline-flex; align-items: center; gap: 4px; color: var(--enhance-muted); font-size: 11px; }
     .usage-tile .tile-label svg { width: 12px; height: 12px; }
     .usage-tile strong { font-size: 15.5px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2; }
@@ -538,14 +1049,36 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .column span { width: 100%; min-height: 1px; }
     .chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 10.5px; color: var(--enhance-muted); }
     .chart-legend span { display: inline-flex; align-items: center; gap: 4px; }
-    .table-wrap { border-radius: 12px; border: 1px solid var(--enhance-border); overflow: hidden; background: var(--enhance-card); }
-    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 11px; }
-    thead th { text-align: right; padding: 6px 8px; font-weight: 600; color: var(--enhance-muted); font-size: 10.5px;
-      background: color-mix(in srgb, var(--enhance-text) 4%, transparent); border-bottom: 1px solid var(--enhance-border); }
-    tbody td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--enhance-border); }
-    tbody tr:last-child td { border-bottom: 0; }
-    tbody tr:hover { background: var(--enhance-card-hover); }
-    th:first-child, td:first-child { text-align: left; }
+    .timeline { margin: 0 0 0 5px; padding: 0 0 0 15px; list-style: none; border-left: 1px solid var(--enhance-edge); }
+    .timeline li { position: relative; margin-bottom: 10px; }
+    .timeline li::before { content: ''; position: absolute; left: -20px; top: 15px; border-radius: 50%;
+      width: 8px; height: 8px; background: var(--enhance-accent); box-shadow: 0 0 0 4px var(--enhance-bg); }
+    .timeline time { color: var(--enhance-muted); font-size: 11px; }
+    .chart .column { border: none; padding: 0; background: transparent; min-width: 0; }
+    .chart .column span { background-image: linear-gradient(90deg, #ffffff26, transparent); }
+    .chart .column:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px var(--enhance-edge); opacity: 1; }
+    .trend-detail { min-height: 2.9em; color: var(--enhance-muted); font-size: 11px; white-space: pre-line; }
+    .chart-wrap .chart { gap: 3px; }
+    .signal-modes { display: flex; flex-wrap: wrap; gap: 4px; }
+    .signal-modes [aria-pressed="true"] { color: var(--enhance-accent); border-color: var(--enhance-edge);
+      background: var(--enhance-fill); }
+    .signal-stage { height: 68px; overflow: hidden; border-radius: 8px;
+      background: repeating-linear-gradient(0deg,transparent 0 16px,var(--enhance-border) 16px 17px); }
+    .signal-stage svg { width: 100%; height: 100%; color: var(--enhance-accent); }
+    .signal-stage path { vector-effect: non-scaling-stroke; }
+    .signal-stage .echo { color: var(--enhance-cache); opacity: .32; }
+    .signal-stage i { display: block; width: 100%; height: var(--height); border-radius: 2px;
+      background: linear-gradient(var(--enhance-accent),var(--enhance-cache)); }
+    .signal-stage[data-mode="bars"] { display: grid; grid-template-columns: repeat(28,minmax(0,1fr));
+      gap: 3px; align-items: center; padding-inline: 8px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .signal-stage[data-active] path:not(.echo) { stroke-dasharray: 13 3; animation: signal-flow 2.8s linear infinite; }
+      .signal-stage[data-active] i { animation: signal-scale 1.6s ease-in-out infinite alternate; animation-delay: var(--delay); }
+      @keyframes signal-flow { to { stroke-dashoffset: -64; } }
+      @keyframes signal-scale { from { transform: scaleY(.4); opacity: .55; } to { transform: scaleY(1); opacity: 1; } }
+    }
+    :host([data-suspended]) .signal-stage * { animation-play-state: paused; }
+    .chart-wrap .chart:has(.column:hover) .column:not(:hover) { opacity: .6; }
     .mini-tag { display: inline-block; margin-inline-start: 4px; padding: 0 4px; border-radius: 4px;
       font-size: 9.5px; background: var(--enhance-fill); color: var(--enhance-muted); }
 
@@ -561,6 +1094,75 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .status-dot[data-tone="urgent"] { background: var(--enhance-danger); }
     .status-dot[data-tone="accent"] { background: var(--enhance-accent); }
     .agent-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
+    .galaxy-toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .heat-frame { display: grid; grid-template-columns: 15px minmax(0,1fr); gap: 5px; }
+    .heat-weekdays, .usage-heatmap { display: grid; grid-template-rows: repeat(7,12px); gap: 3px; }
+    .heat-weekdays { font-size: 9px; color: var(--enhance-muted); }
+    .usage-heatmap { grid-auto-flow: column; padding: 2px; overflow-x: auto; }
+    .heat-cell { width: 12px; height: 12px; padding: 0; border: 0; border-radius: 3px; background: var(--enhance-fill); }
+    .heat-cell[data-level="missing"] { background: none; border: 1px dashed var(--enhance-border-strong); }
+    .heat-cell[data-level="1"] { background: color-mix(in srgb,var(--enhance-cache) 30%,var(--enhance-bg)); }
+    .heat-cell[data-level="2"] { background: color-mix(in srgb,var(--enhance-cache) 50%,var(--enhance-bg)); }
+    .heat-cell[data-level="3"] { background: color-mix(in srgb,var(--enhance-cache) 72%,var(--enhance-bg)); }
+    .heat-cell[data-level="4"] { background: var(--enhance-cache); }
+    .heat-cell:is(:hover,:focus-visible) { outline: 1px solid var(--enhance-accent); outline-offset: 0; }
+    .heat-detail { min-height: 1.5em; font-variant-numeric: tabular-nums; }
+    .recap-reading { padding: 9px; border-inline-start: 2px solid var(--enhance-accent); }
+    .recap-reading strong { font-size: 21px; overflow-wrap: anywhere; }
+    .galaxy-toolbar [aria-pressed="true"] { background: var(--enhance-fill); color: var(--enhance-accent);
+      border-color: var(--enhance-edge); }
+    .galaxy-map { display: block; width: 100%; height: clamp(200px, 33vh, 390px);
+      border: 1px solid var(--enhance-border); border-radius: 12px;
+      background: radial-gradient(ellipse at 50% 45%,var(--enhance-fill),transparent),var(--enhance-bg);
+      touch-action: none; cursor: grab; }
+    .galaxy-map:active { cursor: grabbing; }
+    .galaxy-map :is(.galaxy-orbit,.galaxy-edge,.galaxy-particles) { vector-effect: non-scaling-stroke; pointer-events: none; }
+    .galaxy-orbit { stroke: var(--enhance-border-strong); stroke-dasharray: 2 5; }
+    .galaxy-edge { stroke: var(--enhance-accent); opacity: .4; }
+    .galaxy-particles { stroke: var(--enhance-cache); stroke-width: 2; stroke-dasharray: 1 14; }
+    .galaxy-label { font-size: 12px; fill: var(--enhance-muted); stroke: none; pointer-events: none; }
+    .galaxy-node { color: var(--enhance-accent); cursor: pointer; }
+    .galaxy-node[data-tone="ok"] { color: var(--enhance-ok); }
+    .galaxy-node[data-tone="warn"] { color: var(--enhance-warn); }
+    .galaxy-node[data-tone="urgent"] { color: var(--enhance-danger); }
+    .galaxy-hit { fill: transparent; stroke: none; }
+    .galaxy-core { stroke: currentColor; fill: color-mix(in srgb,currentColor 16%,var(--enhance-bg)); }
+    .galaxy-center { stroke: none; fill: currentColor; }
+    .galaxy-node:is(:focus-visible,[aria-pressed="true"]) .galaxy-core { stroke-width: 4; }
+    .galaxy-departing { fill: var(--enhance-accent); stroke: none; }
+    .galaxy-detail { display: grid; gap: 3px; }
+    .galaxy-detail a { color: var(--enhance-accent); justify-self: start; }
+    :host([data-galaxy-expanded]) { inset: 0 !important; overflow: auto; background: var(--enhance-bg); }
+    :host([data-galaxy-expanded]) .panel { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
+    :host([data-galaxy-expanded]) :is(.panel > header,.panel > .views,.panel > footer,.content > .galaxy-toolbar) { display: none; }
+    :host([data-galaxy-expanded]) .galaxy-map { height: calc(100dvh - 180px); min-height: 170px; }
+    @media(prefers-reduced-motion:no-preference) {
+      .galaxy-particles { animation: galaxy-stream 1.8s linear infinite; }
+      @keyframes galaxy-stream { to { stroke-dashoffset: -30; } }
+    }
+    :host([data-suspended]) .galaxy-particles { animation-play-state: paused; }
+    :host([data-no-particles]) .galaxy-particles { display: none; }
+    .agent-text { min-width: 0; display: grid; gap: 2px; }
+    .agent-text small { font-size: 10.5px; color: var(--enhance-muted); }
+    .agent-list .agent-text a:focus-visible, .task-row a:focus-visible { white-space: normal; }
+    .agent-icon { width: 28px; height: 28px; display: grid; place-items: center;
+      background: var(--enhance-fill); border-radius: 9px; flex: none; }
+    .agent-icon svg { color: inherit; }
+    .agent-icon[data-tone="urgent"] { color: var(--enhance-danger); }
+    .agent-icon[data-tone="warn"] { color: var(--enhance-warn); }
+    .agent-icon[data-tone="ok"] { color: var(--enhance-ok); }
+    .agent-list .agent-text { flex: 1; }
+    .agent-list .pill-badge, .task-row .pill-badge { flex: none; }
+    .coverage { padding: 8px 10px; border-inline-start: 2px solid var(--enhance-warn);
+      background: var(--enhance-fill); font-size: 11px; }
+    .task-row .last-result { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--enhance-muted); }
+    .task-row .last-result[data-failed] { color: var(--enhance-danger); }
+    .card-title svg { flex: none; }
+    .card-head .pill-badge { flex: none; }
+    .card-head .card-title { min-width: 0; }
+    .kpi-row .kpi-box strong { font-size: 19px; }
+    .kpi-row .kpi-box[data-status="approval"] { color: var(--enhance-danger); border-color: currentColor; }
+    .kpi-row .kpi-box[data-status="input"] { color: var(--enhance-warn); border-color: currentColor; }
     .agent-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0;
       border-bottom: 1px solid var(--enhance-border); }
     .agent-list li:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -594,16 +1196,16 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .range-btn[aria-pressed="true"] { background: var(--enhance-bg); color: var(--enhance-text);
       box-shadow: 0 1px 2px oklch(0 0 0 / .08); }
     .insights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
-    .day-axis { display: flex; gap: 4px; margin-top: 4px; font-size: 9.5px; color: var(--enhance-muted);
-      font-variant-numeric: tabular-nums; }
-    .day-axis span { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .day-axis { display: flex; justify-content: space-between; font-size: 10px; color: var(--enhance-muted); }
+    .model-list .meter > span { background: linear-gradient(90deg,var(--enhance-accent),var(--enhance-input)); }
     .model-list { display: flex; flex-direction: column; gap: 9px; }
     .model-row { display: flex; flex-direction: column; gap: 4px; }
     .model-row-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
     .model-row-id { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
     .model-name { font-size: 11.5px; font-weight: 600; color: var(--enhance-text);
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .provider-tag { flex: none; padding: 0 5px; border-radius: 999px; font-size: 9.5px; font-weight: 550;
+    .provider-tag { flex: none; max-width: 42%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+      padding: 0 5px; border-radius: 999px; font-size: 9.5px; font-weight: 550;
       text-transform: uppercase; letter-spacing: .02em; background: var(--enhance-fill);
       color: var(--enhance-muted); border: 1px solid var(--enhance-border); }
     .model-row-val { flex: none; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--enhance-text); }
@@ -618,6 +1220,12 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .empty-state p { font-size: 11.5px; color: var(--enhance-muted); }
   `), panel);
 
+  const scrollPositions = new Map();
+  let galaxy, showGalaxy = false;
+  function closeGalaxy() {
+    galaxy?.closeExpanded(false);
+    galaxy?.pause();
+  }
   let trigger, activeForm, data, activity, tasks = [], insights = [], insightsDays = 7, rendered, scrollKey, chromeKey, sidebarKey, mode = 'full', view = 'overview', fullView = 'overview';
   let docked = false, density = 'normal';
   let preview = false, hoverTimer;
@@ -629,7 +1237,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   }
   for (const button of [inline.button, quotaButton]) {
     button.addEventListener('pointerenter', event => {
-      if (event.pointerType !== 'mouse' || (trigger && !preview)) return;
+      if (composing || event.pointerType !== 'mouse' || (trigger && !preview)) return;
       clearTimeout(hoverTimer);
       if (trigger !== button) hoverTimer = setTimeout(() => toggle(button, true), 150);
     });
@@ -643,6 +1251,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     panelHost.dataset.docked = String(docked);
   }
   function dismiss(restoreFocus = false) {
+    closeGalaxy();
+    clearMotion();
+    showSettings(false);
     clearTimeout(hoverTimer);
     preview = false;
     panelHost.hidden = true;
@@ -666,7 +1277,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     const width = panelHost.offsetWidth, height = panelHost.offsetHeight;
     const anchor = mode === 'quick' ? rect.right - width : trigger === sidebar.button ? rect.right + 8 : rect.left;
     panelHost.style.left = Math.max(12, Math.min(anchor, innerWidth - width - 12)) + 'px';
-    const top = rect.top >= height + 20 ? rect.top - height - 8 : rect.bottom + 8;
+    const anchorTop = mode === 'quick' && activeForm ? activeForm.getBoundingClientRect().top : rect.top;
+    const top = anchorTop >= height + 20 ? anchorTop - height - 8 : rect.top >= height + 20 ? rect.top - height - 8 : rect.bottom + 8;
     panelHost.style.top = Math.max(12, Math.min(trigger === sidebar.button ? rect.top : top, innerHeight - height - 12)) + 'px';
   }
   function toggle(button, hovering = false) {
@@ -687,6 +1299,14 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     panelHost.hidden = false;
     update();
     position();
+    if (!docked) {
+      const above = panelHost.getBoundingClientRect().bottom < button.getBoundingClientRect().bottom;
+      panel.style.transformOrigin = above ? 'bottom right' : 'top right';
+      playMotion('panel', panel, [{ opacity: .4, transform: 'translateY(' + (above ? 6 : -6) + 'px) scale(.97)' },
+        { opacity: 1, transform: 'translateY(0) scale(1)' }], 340);
+      const orb = panel.querySelector('.context-gauge svg');
+      if (mode === 'quick' && orb) playMotion('orb', orb, [{ scale: .76, opacity: .45 }, { scale: 1, opacity: 1 }], 410);
+    }
     if (!hovering) panel.focus({ preventScroll: true });
   }
   const onPointer = event => {
@@ -694,8 +1314,19 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     if (trigger && !docked && !nodes.includes(panelHost) && !nodes.includes(trigger)) dismiss();
   };
   const onKey = event => {
+    if (event.isComposing || composing) return;
+    if (event.key === 'Escape' && galaxy?.closeExpanded()) {
+      event.stopPropagation();
+      return;
+    }
     if (event.key === 'Escape' && trigger && (!docked || event.composedPath().includes(panelHost))) {
       event.stopPropagation();
+      if (!settings.hidden) {
+        showSettings(false);
+        position();
+        appearanceButton.focus();
+        return;
+      }
       dismiss(!preview);
     }
   };
@@ -714,81 +1345,108 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     for (const [label, value] of rows) dl.append(make('dt', label), make('dd', value));
     return dl;
   }
-  function renderHistory(history) {
-    const count = history.length;
-    if (!count) {
-      content.append(emptyBox('当前会话尚无已加载的逐轮用量记录。'));
-      return;
-    }
-    const time = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-    const chartCard = make('div', '', 'bento-card');
-    const head = make('div', '', 'card-head');
-    const cardTitle = make('span', '', 'card-title');
-    cardTitle.append(icon('tokens'), '逐轮 Token 趋势');
-    head.append(cardTitle, pill('最近 ' + count + ' / 20 轮'));
-    chartCard.append(head);
-
+  function trend(points, firstLabel) {
     const wrap = make('div', '', 'chart-wrap');
     const grid = make('div', '', 'chart-grid');
     grid.setAttribute('aria-hidden', 'true');
     grid.append(make('span'), make('span'), make('span'));
     const chart = make('div', '', 'chart');
-    chart.setAttribute('aria-hidden', 'true');
-    const breakdown = history.map(turn => {
-      const cached = turn.cached ?? 0;
-      const uncached = Math.max(0, (turn.input ?? 0) - cached);
-      const output = turn.output ?? 0;
-      return { turn, uncached, cached, output, total: uncached + cached + output };
-    });
-    const max = Math.max(1, ...breakdown.map(item => item.total));
-    for (const item of breakdown) {
-      const column = make('div', '', 'column');
-      const date = item.turn.completedAt === null ? '未上报' : time.format(item.turn.completedAt);
-      const hitRate = item.turn.input > 0 && item.turn.cached != null ? ' · 缓存命中 ' + percent.format(item.turn.cached / item.turn.input) : '';
-      column.title = `${date}\n未缓存输入 ${format(integer, item.uncached)} · 缓存读取 ${format(integer, item.turn.cached)} · 输出 ${format(integer, item.turn.output)}${hitRate}`;
-      for (const [amount, cls] of [[item.uncached, 'seg-uncached'], [item.cached, 'seg-cached'], [item.output, 'seg-output']]) {
-        if (!(amount > 0)) continue;
-        const bar = make('span', '', cls);
-        bar.style.height = (amount / max * 100).toFixed(2) + '%';
-        column.append(bar);
-      }
-      chart.append(column);
-    }
-    wrap.append(grid, chart);
-
+    const detail = make('div', '', 'trend-detail');
+    const axis = make('div', '', 'day-axis');
     const legend = make('div', '', 'chart-legend');
-    for (const [label, cls] of [['未缓存输入', 'seg-uncached'], ['缓存读取', 'seg-cached'], ['输出', 'seg-output']]) {
+    const series = [
+      ['uncached', firstLabel, 'seg-uncached'], ['cached', '缓存读取', 'seg-cached'], ['output', '输出', 'seg-output'],
+    ];
+    for (const [, label, cls] of series) {
       const item = make('span');
       item.append(make('span', '', 'legend-dot ' + cls), label);
       legend.append(item);
     }
-    chartCard.append(wrap, legend);
-    content.append(chartCard);
+    const peak = Math.max(1, ...points.map(p => (p.uncached ?? 0) + (p.cached ?? 0) + (p.output ?? 0)));
+    points.forEach((point, index) => {
+      const column = make('button', '', 'column');
+      column.type = 'button';
+      column.tabIndex = index === points.length - 1 ? 0 : -1;
+      column.dataset.focusKey = 'chart-' + point.id;
+      column.onkeydown = event => {
+        const target = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: points.length - 1 }[event.key];
+        if (target == null) return;
+        event.preventDefault();
+        chart.children[target]?.focus({ preventScroll: true });
+      };
+      const values = series.map(([key, label]) => label + ' ' + format(integer, point[key])).join(' · ');
+      const info = point.heading + '\n' + values;
+      column.setAttribute('aria-label', info);
+      const inspect = () => { detail.textContent = info; };
+      column.onpointerenter = column.onclick = inspect;
+      column.onfocus = () => {
+        chart.querySelector('[tabindex="0"]').tabIndex = -1;
+        column.tabIndex = 0;
+        inspect();
+      };
+      if (index === points.length - 1) inspect();
+      for (const [key, , cls] of series) {
+        if (!(point[key] > 0)) continue;
+        const bar = make('span', '', cls);
+        bar.style.height = (point[key] / peak * 100).toFixed(2) + '%';
+        column.append(bar);
+      }
+      chart.append(column);
+      if (index === 0 || index === points.length - 1 || (points.length >= 5 && index === Math.floor(points.length / 2))) {
+        axis.append(make('span', point.tick));
+      }
+    });
+    wrap.append(grid, chart);
+    return [make('p', '单位 Token · 聚焦图表后用方向键查看', 'footnote'), wrap, axis, legend, detail];
+  }
 
-    const tableWrap = make('div', '', 'table-wrap');
-    const table = make('table'), thead = make('thead'), tbody = make('tbody'), headers = make('tr');
-    table.setAttribute('aria-label', '逐轮 Token 明细');
-    for (const label of ['完成时间', '输入', '缓存读取', '输出']) {
-      const column = make('th', label);
-      column.scope = 'col';
-      headers.append(column);
+  function renderHistory(history) {
+    if (!history.length) {
+      content.append(emptyBox('当前会话尚无已加载的逐轮用量记录。'));
+      return;
     }
-    thead.append(headers);
-    for (const turn of history.slice().reverse()) {
-      const row = make('tr');
-      const date = turn.completedAt === null ? '未上报' : time.format(turn.completedAt);
-      const timeCell = make('td', date);
-      if (turn.partial) timeCell.append(make('span', '部分', 'mini-tag'));
-      row.append(timeCell);
-      for (const key of ['input', 'cached', 'output']) row.append(make('td', format(integer, turn[key])));
-      tbody.append(row);
+    const time = new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const points = history.map((turn, index) => {
+      const date = turn.completedAt == null ? '时间未上报' : time.format(turn.completedAt);
+      const known = turn.input != null && turn.cached != null && turn.cached <= turn.input;
+      const rate = known && turn.input > 0 ? percent.format(turn.cached / turn.input) : '—';
+      const tick = '#' + (index + 1);
+      return { ...turn, tick, id: turn.turnId, date, rate, uncached: known ? turn.input - turn.cached : null,
+        heading: tick + ' · ' + date + ' · 命中 ' + rate + (turn.partial ? ' · 部分数据' : '') };
+    });
+    const card = make('div', '', 'bento-card');
+    const head = make('div', '', 'card-head');
+    const title = make('span', '', 'card-title');
+    title.append(icon('tokens'), '逐轮 Token 趋势');
+    head.append(title, pill('最近 ' + points.length + ' 轮'));
+    card.append(head, ...trend(points, '未缓存输入'));
+    const timeline = make('ol', '', 'timeline');
+    timeline.setAttribute('aria-label', '逐轮 Token 明细，最新在前');
+    for (const point of points.reverse()) {
+      const item = make('li', '', 'bento-card');
+      const header = make('div', '', 'card-head');
+      const date = make('time', point.tick + ' · ' + point.date);
+      if (point.partial) date.append(make('span', '部分', 'mini-tag'));
+      header.append(date, pill('命中 ' + point.rate));
+      const values = make('div', '', 'legend-grid');
+      for (const [label, amount, cls] of [
+        ['未缓存输入', point.uncached, 'seg-uncached'], ['缓存读取', point.cached, 'seg-cached'], ['输出', point.output, 'seg-output'],
+      ]) {
+        const field = make('div', '', 'legend-item');
+        const caption = make('span', '', 'legend-label');
+        caption.append(make('span', '', 'legend-dot ' + cls), label);
+        field.append(caption, make('span', format(integer, amount), 'legend-val'));
+        values.append(field);
+      }
+      item.append(header, values);
+      if (point.input != null) item.append(make('p', '输入合计 ' + integer.format(point.input), 'footnote'));
+      timeline.append(item);
     }
-    table.append(thead, tbody);
-    tableWrap.append(table);
-    content.append(tableWrap);
+    content.append(card, timeline);
   }
   function renderActivity() {
     if (!activity) {
+      closeGalaxy();
       content.append(emptyBox('当前桌面尚未提供可读取的会话状态。'));
       return;
     }
@@ -798,10 +1456,41 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       active: { label: '运行中', tone: 'ok' },
       queued: { label: '排队中', tone: 'normal' },
     };
+    const switcher = make('div', '', 'galaxy-toolbar');
+    switcher.setAttribute('role', 'group');
+    switcher.setAttribute('aria-label', 'Agent 视图');
+    for (const [label, graph] of [['列表', false], ['星系', true]]) {
+      const button = make('button', label, 'entry');
+      button.type = 'button';
+      button.dataset.focusKey = 'agent-' + label;
+      button.setAttribute('aria-pressed', String(showGalaxy === graph));
+      button.onclick = () => {
+        if (showGalaxy === graph) return;
+        if (!graph) closeGalaxy();
+        showGalaxy = graph;
+        update();
+      };
+      switcher.append(button);
+    }
+    content.append(switcher);
+    if (showGalaxy) {
+      const rows = activity.topology ?? activity.rows;
+      if (!rows.length) {
+        closeGalaxy();
+        content.append(emptyBox('当前没有运行中或等待处理的会话。'));
+        return;
+      }
+      galaxy ??= createAgentGalaxy(make, meta, () => effectEnabled('particles') &&
+        !reducedMotion.matches && !document.hidden);
+      content.append(galaxy.card);
+      galaxy.update(rows);
+      return;
+    }
     const kpiRow = make('div', '', 'kpi-row');
     for (const [key, info] of Object.entries(meta)) {
       const count = activity.counts[key];
       const box = make('div', '', 'kpi-box');
+      if (count) box.dataset.status = key;
       const label = make('span', '', 'kpi-label');
       const dot = make('span', '', key === 'active' && count > 0 ? 'status-dot pulse-dot' : 'status-dot');
       if (info.tone !== 'normal') dot.dataset.tone = info.tone;
@@ -814,36 +1503,40 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       content.append(emptyBox('当前没有运行中或等待处理的会话。'));
       return;
     }
-    let currentGroup, items;
-    for (const task of activity.rows) {
-      const group = JSON.stringify([task.environmentId, task.project]);
-      if (group !== currentGroup) {
-        currentGroup = group;
-        const card = make('div', '', 'bento-card');
-        const head = make('div', '', 'card-head');
-        head.append(make('span', task.project, 'card-title'), pill(task.environment));
-        items = make('ul', '', 'agent-list');
-        card.append(head, items);
-        content.append(card);
-      }
-      const line = make('li');
-      const idIsSafe = value => /^[A-Za-z0-9_-]+$/.test(value);
-      const canOpen = idIsSafe(task.id) && idIsSafe(task.environmentId);
-      const name = make(canOpen ? 'a' : 'span', task.title);
-      if (canOpen) {
-        name.href = '/' + encodeURIComponent(task.environmentId) + '/' + encodeURIComponent(task.id);
+    for (const [title, states] of [['需要你处理', ['approval', 'input']], ['执行队列', ['active', 'queued']]]) {
+      const rows = states.flatMap(status => activity.rows.filter(row => row.status === status));
+      if (!rows.length) continue;
+      const card = make('div', '', 'bento-card');
+      const head = make('div', '', 'card-head');
+      head.append(make('span', title, 'card-title'), pill(rows.length + ' 个会话'));
+      const items = make('ul', '', 'agent-list');
+      for (const task of rows) {
+        const info = meta[task.status];
+        const line = make('li');
+        const mark = make('span', '', 'agent-icon');
+        mark.dataset.tone = info.tone;
+        mark.append(icon(task.status));
+        const text = make('div', '', 'agent-text');
+        const canOpen = [task.id, task.environmentId].every(id => /^[A-Za-z0-9_-]+$/.test(id));
+        const name = make(canOpen ? 'a' : 'span', task.title);
         name.title = task.title;
-        name.dataset.focusKey = JSON.stringify(['agent', task.environmentId, task.id]);
+        if (canOpen) {
+          name.href = '/' + encodeURIComponent(task.environmentId) + '/' + encodeURIComponent(task.id);
+          name.dataset.focusKey = JSON.stringify(['agent', task.environmentId, task.id]);
+        }
+        text.append(name, make('small', task.project + ' · ' + task.environment));
+        line.append(mark, text, pill(info.label, info.tone));
+        items.append(line);
       }
-      const info = meta[task.status] ?? { label: task.status, tone: 'normal' };
-      line.append(name, pill(info.label, info.tone));
-      items.append(line);
+      card.append(head, items);
+      content.append(card);
     }
   }
   function renderTasks() {
     const shortcuts = make('div', '', 'shortcut-bar');
     for (const [label, href] of [['官方定时任务', '/settings/scheduled-tasks'], ['官方工作流', '/workflows']]) {
       const link = make('a', label, 'shortcut-btn');
+      link.dataset.focusKey = href;
       link.href = href;
       link.append(icon('external'));
       shortcuts.append(link);
@@ -865,7 +1558,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
         const stream = environment[key];
         const card = make('div', '', 'bento-card');
         const head = make('div', '', 'card-head');
-        head.append(make('span', environment.label + ' · ' + name, 'card-title'));
+        const title = make('span', '', 'card-title');
+        title.append(icon(key === 'scheduled' ? 'context' : 'workflows'), name + ' · ' + environment.label);
+        head.append(title);
         if (stream.state === 'ready') head.append(pill(stream.total + ' 项'));
         card.append(head);
         if (stream.state !== 'ready' || !stream.rows.length) {
@@ -880,6 +1575,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
           const rowHead = make('div', '', 'task-row-head');
           const query = new URLSearchParams({ env: environment.id, run: task.id });
           const link = make('a', task.title ?? '未命名任务');
+          link.title = link.textContent;
           link.href = key === 'scheduled' ? '/settings/scheduled-tasks' : '/workflows?' + query;
           link.dataset.focusKey = JSON.stringify([key, environment.id, task.id]);
           const [statusLabel, statusTone] = labels[task.status] ?? ['未知状态', 'normal'];
@@ -887,11 +1583,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
           const details = [];
           if (task.next) details.push('下次 ' + time(task.next));
           if (task.last) details.push((key === 'scheduled' ? '上次 ' : '更新 ') + time(task.last));
-          if (task.lastStatus && task.lastStatus !== 'never') {
-            details.push('上次结果：' + (labels[task.lastStatus]?.[0] ?? '未知'));
-          }
           row.append(rowHead);
           if (details.length) row.append(make('p', details.join(' · ')));
+          if (task.lastStatus) {
+            const result = make('span', '上次结果 · ' + (labels[task.lastStatus]?.[0] ?? '未知'), 'last-result');
+            result.toggleAttribute('data-failed', task.lastStatus === 'failed');
+            row.append(result);
+          }
           items.append(row);
         }
         card.append(items);
@@ -906,7 +1604,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     if (window.durationMinutes && window.durationMinutes < 1440) {
       return window.durationMinutes % 60 === 0 ? window.durationMinutes / 60 + 'h' : window.durationMinutes + 'm';
     }
-    if (window.kind === 'weekly' || /^(?:周额度|week(?:ly)?\b)/i.test(window.label)) return '周';
+    if (window.kind === 'weekly' || /^(?:每周|周额度|week(?:ly)?\b)/i.test(window.label)) return '周';
+    if (/^(?:会话|session\b)/i.test(window.label)) return '会话';
     if (window.kind === 'monthly' || /^(?:月额度|month(?:ly)?\b)/i.test(window.label)) return '月';
     const hours = /^(\d+(?:\.\d+)?)\s*(?:hours?\b|h\b|小时)/i.exec(window.label);
     return hours ? hours[1] + 'h' : window.kind === 'session' ? '短周期' : '额度';
@@ -932,29 +1631,56 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       ['tokens', 'Token', value.total, compact, 'normal', null],
       ['cache', '缓存', value.cacheRate, percent, cacheTone(value.cacheRate), null],
     ].filter(([, , amount]) => amount != null);
-    const visibleLimits = !collapsed && density === 'normal' ? [...new Set([...limits.slice(0, 1), tightest, ...limits.slice(1, 2)])].filter(Boolean).slice(0, 2) : [tightest].filter(Boolean);
+    const compactMode = collapsed || density === 'narrow' || Boolean(run.label);
+    const visibleLimits = !compactMode && density === 'normal'
+      ? [...new Set([limits[0], tightest, limits[1]])].filter(Boolean).slice(0, 2)
+      : [tightest].filter(Boolean);
     const quotaMetrics = visibleLimits.map(limit => ['quota', quotaPeriod(limit), limit.remaining, percent, quotaTone(limit.remaining)]);
-    const badgeKey = JSON.stringify([density, collapsed, regular, limits.map(limit => [limit.label, limit.remaining, quotaPeriod(limit)])]);
+    const elapsed = run.elapsed != null && ['active','thinking','output','agents','command'].includes(run.phase) &&
+      !collapsed && density !== 'narrow' ? run.elapsed : null;
+    const badgeKey = JSON.stringify([run.key, run.runId, run.phase, run.label, elapsed, density, collapsed, regular, limits]);
     if (badgeKey === chromeKey) return;
+    const oldWidth = inline.button.offsetWidth;
+    const animate = chromeKey != null;
     chromeKey = badgeKey;
-    const context = density === 'narrow' ? regular.slice(0, 1) : regular;
+    strip.dataset.phase = run.phase;
+    strip.toggleAttribute('data-collapsed', collapsed);
+    island.start(run, value.contextRate, usageTone(value.contextRate));
     const contextLabels = regular.map(([, name, amount, printer]) => name + ' ' + printer.format(amount));
     const quotaLabels = limits.map(limit => limit.label + '剩余 ' + percent.format(limit.remaining));
-    inline.button.setAttribute('aria-label', ['上下文与缓存', ...contextLabels].join('，'));
+    const description = ['上下文与缓存', run.label, ...contextLabels].filter(Boolean).join('，');
+    inline.button.setAttribute('aria-label', description);
     quotaButton.setAttribute('aria-label', ['供应商额度', ...quotaLabels].join('，'));
-    inline.button.replaceChildren(...(context.length ? context : [['context']]).map(makeChip));
+    const slots = [];
+    if (run.label && (!collapsed || ['input','approval','failed'].includes(run.phase))) {
+      slots.push(make('span', run.label, 'phase-label'));
+      if (elapsed != null) slots.push(make('span', elapsed < 60 ? elapsed + 's' :
+        Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0'), 'elapsed'));
+    } else if (!collapsed) {
+      const metrics = compactMode ? regular.filter(([key]) => key === 'context') : regular;
+      if (!metrics.some(([key]) => key === 'context')) slots.push(make('b', '—'));
+      slots.push(...metrics.map(makeChip));
+    }
+    // Keep the SVG attached so timer updates never restart the orbit or progress transition.
+    if (island.core.parentNode !== inline.button) inline.button.replaceChildren(island.core);
+    while (island.core.nextSibling) island.core.nextSibling.remove();
+    inline.button.append(...slots);
     quotaButton.replaceChildren(...(quotaMetrics.length ? quotaMetrics : [['quota']]).map(makeChip));
+    island.finish(inline.button, oldWidth, animate);
   }
   function makeChip([name, label, amount, printer, tone]) {
     const chip = make('span', '', 'metric');
     chip.dataset.kind = name;
     if (tone && tone !== 'normal') chip.dataset.tone = tone;
     chip.setAttribute('aria-hidden', 'true');
-    chip.append(name === 'context' && amount != null ? progressRing(amount, tone) : icon(name));
-    if (label) chip.append(make('small', label));
-    chip.append(make('b', amount == null ? '—' : printer.format(amount)));
+    if (name !== 'context') chip.append(icon(name));
+    if (label && !(name === 'quota' && (density !== 'normal' || run.label))) chip.append(make('small', label));
+    const number = make('b', amount == null ? '—' : printer.format(amount));
+    chip.append(number);
+    island.number(number, name + ':' + label, amount, printer);
     return chip;
   }
+  let renderReports;
   function renderInsights() {
     if (!insightsBoard || !aggregateInsights) {
       content.append(emptyBox('当前桌面构建未适配全局洞察数据。'));
@@ -968,6 +1694,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     for (const span of [7, 30]) {
       const btn = make('button', '近 ' + span + ' 天', 'range-btn');
       btn.type = 'button';
+      btn.dataset.focusKey = 'range-' + span;
       btn.setAttribute('aria-pressed', String(insightsDays === span));
       btn.addEventListener('click', () => {
         if (insightsDays !== span) { insightsDays = span; update(); }
@@ -975,20 +1702,38 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       rangeTabs.append(btn);
     }
     rangeBar.append(rangeTitle, rangeTabs);
-    content.append(rangeBar);
+    const calendarTabs = make('div', '', 'galaxy-toolbar');
+    calendarTabs.setAttribute('role', 'group');
+    calendarTabs.setAttribute('aria-label', '热力图统计周期');
+    const calendarPeriods = { month:'本月', year:'今年', 'last-year':'去年' };
+    for (const [period, label] of Object.entries(calendarPeriods)) {
+      const button = make('button', label, 'entry');
+      button.type = 'button';
+      button.dataset.focusKey = 'range-' + period;
+      button.setAttribute('aria-pressed', String(insightsDays === period));
+      button.onclick = () => { if (insightsDays !== period) { insightsDays = period; update(); } };
+      calendarTabs.append(button);
+    }
+    const periodLabel = calendarPeriods[insightsDays] ?? '近 ' + insightsDays + ' 天';
+    content.append(rangeBar, calendarTabs);
 
     const summary = aggregateInsights(insights);
     if (summary.state === 'loading') {
-      content.append(emptyBox('正在读取近 ' + insightsDays + ' 天全局用量…'));
+      content.append(emptyBox('正在读取' + periodLabel + '全局用量…'));
       return;
     }
     if (summary.state !== 'ready') {
       content.append(emptyBox(summary.state === 'empty' ? '暂无可读取的环境。' : '当前环境暂未提供全局用量数据。'));
       return;
     }
+    if (summary.environmentCount < insights.length) {
+      const excluded = insights.filter(env => env.summary?.state !== 'ready').map(env => env.label || env.id);
+      content.append(make('p', '已汇总 ' + summary.environmentCount + ' / ' + insights.length +
+        ' 个环境，未计入：' + excluded.join('、'), 'coverage'));
+    }
     const kpiGrid = make('div', '', 'insights-grid');
     const kpis = [
-      ['tokens', '近 ' + insightsDays + ' 天费用', summary.costUsd > 0 ? currency.format(summary.costUsd) : '未计价', 'normal',
+      ['tokens', periodLabel + '费用', summary.costUsd > 0 ? currency.format(summary.costUsd) : '未计价', 'normal',
         summary.environmentCount > 1 ? summary.environmentCount + ' 个环境汇总' : '按本地记录汇总'],
       ['cache', '缓存已省', summary.cacheSavingsUsd > 0 ? currency.format(summary.cacheSavingsUsd) : '$0.00',
         summary.cacheSavingsUsd > 0 ? 'ok' : 'normal',
@@ -1008,7 +1753,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     }
     content.append(kpiGrid);
 
-    if (summary.daily.length) {
+    if (insightsDays === 30 || !Number.isInteger(insightsDays)) {
+      renderReports ??= createInsightReports(make, integer, showReportPoster);
+      content.append(...renderReports(summary, insightsDays));
+    }
+    if (summary.daily.length && Number.isInteger(insightsDays)) {
       const trendCard = make('div', '', 'bento-card');
       const head = make('div', '', 'card-head');
       const cardTitle = make('span', '', 'card-title');
@@ -1016,37 +1765,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       head.append(cardTitle, pill(summary.daily.length + ' 天'));
       trendCard.append(head);
 
-      const wrap = make('div', '', 'chart-wrap');
-      const grid = make('div', '', 'chart-grid');
-      grid.setAttribute('aria-hidden', 'true');
-      grid.append(make('span'), make('span'), make('span'));
-      const chart = make('div', '', 'chart');
-      chart.setAttribute('aria-hidden', 'true');
-      const axis = make('div', '', 'day-axis');
-      const maxDay = Math.max(1, ...summary.daily.map(d => d.uncached + d.cached + d.output));
-      const dense = summary.daily.length > 10;
-      const step = dense ? Math.ceil(summary.daily.length / 5) : 1;
-      summary.daily.forEach((day, index) => {
-        const col = make('div', '', 'column');
-        col.title = `${day.day}\n总 Token ${integer.format(day.totalTokens)} · 费用 ${currency.format(day.costUsd)} · 请求 ${integer.format(day.records)} 次`;
-        for (const [amount, cls] of [[day.uncached, 'seg-uncached'], [day.cached, 'seg-cached'], [day.output, 'seg-output']]) {
-          if (!(amount > 0)) continue;
-          const bar = make('span', '', cls);
-          bar.style.height = (amount / maxDay * 100).toFixed(2) + '%';
-          col.append(bar);
-        }
-        chart.append(col);
-        const showTick = !dense || index === 0 || index === summary.daily.length - 1 || index % step === 0;
-        axis.append(make('span', showTick ? day.day.slice(5).replace('-', '/') : ''));
-      });
-      wrap.append(grid, chart);
-      const legend = make('div', '', 'chart-legend');
-      for (const [label, cls] of [['未缓存/写入', 'seg-uncached'], ['缓存读取', 'seg-cached'], ['输出', 'seg-output']]) {
-        const item = make('span');
-        item.append(make('span', '', 'legend-dot ' + cls), label);
-        legend.append(item);
-      }
-      trendCard.append(wrap, axis, legend);
+      const points = summary.daily.map(day => ({
+        ...day, id: day.day, tick: day.day.slice(5).replace('-', '/'),
+        ...(day.reported === false ? { uncached: null, cached: null, output: null } : {}),
+        heading: day.reported === false ? day.day + ' · 无返回记录' : day.day + ' · ' + integer.format(day.totalTokens) + ' Token · ' +
+          (day.costUsd > 0 ? currency.format(day.costUsd) : '未计价') + ' · ' + integer.format(day.records) + ' 次请求',
+      }));
+      trendCard.append(...trend(points, '未缓存/写入'));
       content.append(trendCard);
     }
 
@@ -1057,7 +1782,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     modelHead.append(modelTitle, pill(summary.models.length + ' 模型'));
     modelCard.append(modelHead);
     if (!summary.models.length) {
-      modelCard.append(make('p', '近 7 天暂无模型用量记录。'));
+      modelCard.append(make('p', periodLabel + '暂无模型用量记录。'));
     } else {
       const listEl = make('div', '', 'model-list');
       for (const item of summary.models) {
@@ -1071,7 +1796,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
         rowHead.append(idWrap, make('span', valText, 'model-row-val'));
         const meter = make('div', '', 'meter'), fill = make('span');
         meter.setAttribute('aria-hidden', 'true');
-        fill.style.width = Math.max(2, item.share * 100).toFixed(1) + '%';
+        fill.style.width = (item.share * 100).toFixed(1) + '%';
         meter.append(fill);
         const meta = make('div', '', 'model-row-meta');
         const left = '占比 ' + percent.format(item.share) + (item.cacheRate != null ? ' · 缓存 ' + percent.format(item.cacheRate) : '');
@@ -1083,15 +1808,76 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     }
     content.append(modelCard);
   }
+  let gauge, signalMode = 'wave';
+  function activitySignal() {
+    const card = make('section', '', 'bento-card');
+    const heading = make('div', '', 'card-head');
+    const label = make('span', '', 'card-title');
+    label.append(icon('insights'), '活动动画');
+    heading.append(label, pill(run.label || '待机'));
+    const controls = make('div', '', 'signal-modes');
+    controls.setAttribute('role', 'group');
+    controls.setAttribute('aria-label', '活动动画样式');
+    const stage = make('div', '', 'signal-stage');
+    stage.setAttribute('aria-hidden', 'true');
+    stage.toggleAttribute('data-active', ['active','thinking','output','agents','command'].includes(run.phase));
+    function draw() {
+      stage.replaceChildren();
+      stage.dataset.mode = signalMode;
+      for (const button of controls.children) {
+        button.setAttribute('aria-pressed', String(button.value === signalMode));
+      }
+      if (signalMode === 'bars') {
+        for (let i = 0; i < 28; i++) {
+          const bar = make('i');
+          bar.style.setProperty('--height', (18 + 69 * Math.abs(Math.sin(i * .62) * Math.cos(i * .17))) + '%');
+          bar.style.setProperty('--delay', -(i % 7) * .18 + 's');
+          stage.append(bar);
+        }
+        return;
+      }
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 320 68');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      const path = signalMode === 'pulse'
+        ? 'M0 34H47l8-3 7 3h21l10-8 9 14 12-34 11 53 12-25h35l10-5 8 5h27l10-8 8 13 13-30 12 46 12-21h48'
+        : 'M0 33C18 33 25 20 43 20S75 52 94 52 115 12 137 12 159 54 181 54 204 23 222 23 246 43 263 43 290 27 320 32';
+      for (const echo of [true,false]) {
+        const line = document.createElementNS(ns, 'path');
+        line.setAttribute('d', path);
+        if (echo) {
+          line.classList.add('echo');
+          line.setAttribute('transform', 'translate(0 6)');
+        }
+        svg.append(line);
+      }
+      stage.append(svg);
+    }
+    for (const [key, text] of [['wave','波形'], ['bars','频谱'], ['pulse','脉冲']]) {
+      const button = make('button', text, 'entry');
+      button.type = 'button';
+      button.value = key;
+      button.dataset.focusKey = 'signal-' + key;
+      button.onclick = () => { signalMode = key; draw(); };
+      controls.append(button);
+    }
+    draw();
+    card.append(heading, controls, stage, make('p', '生成速率暂无数据', 'footnote'));
+    return card;
+  }
+
   function render() {
     const value = data ?? {};
     panel.dataset.mode = mode;
     const contextOnly = mode === 'quick' && view === 'overview';
-    title.textContent = mode === 'full' ? '增强仪表盘' : contextOnly ? '上下文与缓存' : '供应商额度';
+    title.textContent = mode === 'full' ? '星空驾驶舱' : contextOnly ? '上下文与缓存' : '供应商额度';
     panel.setAttribute('aria-label', title.textContent);
     brandIcon.replaceChildren(icon(mode === 'full' ? 'dashboard' : contextOnly ? 'context' : 'quota'));
     syncUpdateVisibility();
+    clearSpotlight();
     content.replaceChildren();
+    views.style.setProperty('--view-index', Math.max(0, ['overview','history','insights','activity','tasks'].indexOf(view)));
     overviewButton.setAttribute('aria-pressed', String(view === 'overview'));
     historyButton.setAttribute('aria-pressed', String(view === 'history'));
     insightsButton.setAttribute('aria-pressed', String(view === 'insights'));
@@ -1105,11 +1891,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       renderTasks();
       return;
     }
+    if (view !== 'activity') closeGalaxy();
     if (view === 'activity') {
       renderActivity();
       return;
     }
     if (!data) {
+      if (view === 'overview' && mode === 'full' && activeForm) content.append(activitySignal());
       content.append(emptyBox(!knownUsageBuild ? '此桌面构建尚未适配会话用量。' :
         activeForm ? '当前会话暂无可用的用量数据。' : '打开一个会话以查看用量。'));
       return;
@@ -1126,31 +1914,34 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       bar.append(badge);
       content.append(bar);
     }
+    if (view === 'overview') {
+      gauge ??= createContextGauge();
+      content.append(gauge(value, usageTone(value.contextRate), compact, percent, integer));
+    }
     const tiles = make('div', '', 'usage-summary');
-    for (const [name, label, amount, printer, progress, tone, sub] of [
-      ['context', '上下文占用', value.contextRate, percent, value.contextRate, usageTone(value.contextRate),
-        value.used != null && value.max != null ? compact.format(value.used) + ' / ' + compact.format(value.max) : null],
-      ['tokens', '累计处理', value.total, compact, null, 'normal', value.total != null ? integer.format(value.total) + ' tok' : null],
-      ['cache', '缓存命中', value.cacheRate, percent, null, cacheTone(value.cacheRate), value.cachePeriod],
+    for (const [name, label, amount, printer, tone, sub] of [
+      ['tokens', '本会话累计处理', value.total, compact, 'normal', value.total != null ? integer.format(value.total) + ' Token' : null],
+      ['cache', '缓存命中', value.cacheRate, percent, cacheTone(value.cacheRate), value.cachePeriod],
     ]) {
       if (amount == null) continue;
       const tile = make('div', '', 'usage-tile');
-      if (tone && tone !== 'normal') tile.dataset.tone = tone;
+      if (tone !== 'normal') tile.dataset.tone = tone;
       const caption = make('span', '', 'tile-label');
       caption.append(icon(name), label);
       tile.append(caption, make('strong', printer.format(amount)));
-      if (progress != null) {
+      if (sub) tile.append(make('span', sub, 'tile-sub'));
+      if (name === 'cache') {
         const meter = make('div', '', 'meter'), fill = make('span');
         meter.setAttribute('aria-hidden', 'true');
-        if (tone && tone !== 'normal') meter.dataset.tone = tone;
-        fill.style.width = (progress * 100).toFixed(1) + '%';
+        meter.dataset.tone = tone;
+        fill.style.width = (amount * 100) + '%';
         meter.append(fill);
         tile.append(meter);
       }
-      if (sub) tile.append(make('span', sub, 'tile-sub'));
       tiles.append(tile);
     }
     if (view !== 'quota' && tiles.childElementCount) content.append(tiles);
+    if (view === 'overview' && mode === 'full') content.append(activitySignal());
     if (contextOnly && value.used != null && value.max != null) {
       content.append(list([['剩余上下文', integer.format(Math.max(0, value.max - value.used)) + ' tokens']]));
     }
@@ -1162,16 +1953,16 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       const turnTitle = make('span', '', 'card-title');
       turnTitle.append(icon('tokens'), '最近一轮构成');
       turnHead.append(turnTitle);
-      if (value.cacheRate != null) {
+      if (value.cacheRate != null && value.cachePeriod === '最近一轮') {
         turnHead.append(pill('缓存 ' + percent.format(value.cacheRate), cacheTone(value.cacheRate)));
       }
       turnCard.append(turnHead);
       if (hasTurnData) {
         const cached = value.cached ?? 0;
-        const uncached = value.input != null ? Math.max(0, value.input - cached) : null;
+        const uncached = value.input != null && value.cached != null && value.input >= cached ? value.input - cached : null;
         const output = value.output ?? 0;
         const totalTurn = (uncached ?? 0) + cached + output;
-        if (totalTurn > 0) {
+        if (totalTurn > 0 && uncached != null && value.output != null) {
           const bar = make('div', '', 'stacked-bar');
           bar.setAttribute('aria-hidden', 'true');
           for (const [part, cls, tip] of [
@@ -1203,10 +1994,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       } else {
         turnCard.append(make('p', '当前会话暂无单轮 Token 明细。'));
       }
-      turnCard.append(list([
-        ['上下文已用 / 上限', format(integer, value.used) + ' / ' + format(integer, value.max)],
-        ['累计处理 Token', format(integer, value.total)],
-      ]));
+      if (value.input != null && (value.cached == null || value.cached > value.input)) {
+        turnCard.append(list([['输入总量', integer.format(value.input)]]));
+      }
       content.append(turnCard);
     }
 
@@ -1248,7 +2038,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       }
       content.append(quotaCard);
     }
-    if (contextOnly && !tiles.childElementCount) {
+    if (contextOnly && !tiles.childElementCount && value.used == null) {
       content.append(emptyBox('等待当前会话上报用量。'));
     }
     if (trigger) position();
@@ -1258,7 +2048,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     const visible = element => element.getClientRects().length > 0 && !element.closest('[inert], [aria-hidden="true"]');
     const focused = document.activeElement?.closest?.(composerSelector);
     const current = focused && visible(focused) ? focused : (forms.includes(activeForm) && visible(activeForm) ? activeForm : forms.find(visible));
-    if (current !== activeForm && mode === 'quick') dismiss();
+    if (current !== activeForm) {
+      composing = false;
+      if (mode === 'quick') dismiss();
+    }
     activeForm = current;
     const control = current && [...current.querySelectorAll(controlsSelector)].find(visible);
     if (control && inline.host.parentElement !== control) control.append(inline.host);
@@ -1272,7 +2065,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       !element.closest('[role="dialog"]') && visible(element));
     if (menu && sidebar.host.parentElement !== menu) menu.prepend(sidebar.host);
     else if (!menu) sidebar.host.remove();
-    try { activity = readActivity?.(menu) ?? null; }
+    try { activity = readActivity?.(menu, Boolean(trigger) && view === 'activity' && showGalaxy) ?? null; }
     catch { activity = null; }
     tasks = taskBoard?.setEnvironments(trigger && view === 'tasks' ? activity?.environments ?? [] : []) ?? [];
     insights = insightsBoard?.setEnvironments(trigger && view === 'insights' ? activity?.environments ?? [] : [], insightsDays) ?? [];
@@ -1288,22 +2081,48 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
         runBadge.append(make('span', '', 'pulse-dot'), '在途 ' + running);
         badges.push(runBadge);
       }
-      sidebar.button.replaceChildren(icon('dashboard'), make('span', '增强仪表盘', 'name'), ...badges);
+      sidebar.button.replaceChildren(icon('dashboard'), make('span', '星空驾驶舱', 'name'), ...badges);
+    }
+    if (trigger === sidebar.button && !menu && control && mode === 'full') {
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger = inline.button;
+      trigger.setAttribute('aria-expanded', 'true');
     }
     if (trigger && !docked && !trigger.getRootNode().host?.isConnected) dismiss();
     official.hidden = (mode === 'quick' && view === 'overview') || !officialUsage();
     if (translation) language.setAttribute('aria-pressed', String(translation.enabled()));
-    try { data = current ? readUsage(current, Boolean(trigger) && view === 'history') : null; }
-    catch { data = null; }
-    renderInline();
+    let composer, timeline;
+    try {
+      data = current ? readUsage(current, Boolean(trigger) && view === 'history', (props, rows) => {
+        composer = props;
+        timeline = rows;
+      }) : null;
+    } catch { data = null; }
+    const previousRun = run;
+    const before = previousRun.key;
+    run = trackRun(composer, timeline, activity);
+    ambient?.state(before === run.key && ['active','thinking','output','command','agents'].includes(run.phase));
+    if (monitorActive) pushMonitor(sampleMonitorRun(composer, timeline, activity), activity);
+    if (run.phase === 'completed' && (previousRun.phase !== 'completed' ||
+        previousRun.key !== run.key || previousRun.runId !== run.runId)) {
+      completionSound(run.key, run.runId);
+    }
+    if (before !== run.key && mode === 'quick' && trigger) dismiss();
+    if (!composing || before !== run.key) renderInline();
     if (!trigger) return;
     const scope = JSON.stringify([mode, view, view === 'insights' ? insightsDays : ['overview', 'history'].includes(view) ? data?.threadKey ?? location.pathname : null]);
     const payload = view === 'activity' ? activity : view === 'tasks' ? tasks : view === 'insights' ? insights : data;
-    const key = JSON.stringify([Boolean(current), scope, payload]);
+    const signal = view === 'overview' && mode === 'full' ? [run.phase, run.label] : null;
+    const key = JSON.stringify([Boolean(current), scope, payload, signal, view === 'activity' && showGalaxy]);
     if (key !== rendered) {
       const preserve = scope === scrollKey;
-      const top = preserve ? content.scrollTop : 0;
-      const focusedKey = preserve && root.activeElement?.dataset.focusKey;
+      if (!preserve && scrollKey) {
+        scrollPositions.delete(scrollKey);
+        scrollPositions.set(scrollKey, content.scrollTop);
+        if (scrollPositions.size > 24) scrollPositions.delete(scrollPositions.keys().next().value);
+      }
+      const top = preserve ? content.scrollTop : scrollPositions.get(scope) ?? 0;
+      const focusedKey = root.activeElement?.dataset.focusKey;
       const restoreFocus = focusedKey && content.contains(root.activeElement);
       rendered = key;
       scrollKey = scope;
@@ -1345,11 +2164,29 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   document.addEventListener('pointerdown', onPointer, true);
   document.addEventListener('keydown', onKey, true);
   const onResize = () => { syncDock(); update(); position(); };
+  const onComposition = event => {
+    composing = event.type === 'compositionstart' && Boolean(event.target.closest?.(composerSelector));
+    if (composing) {
+      clearTimeout(hoverTimer);
+      if (preview) dismiss();
+    } else if (event.type === 'compositionend') renderInline();
+  };
+  document.addEventListener('compositionstart', onComposition, true);
+  document.addEventListener('compositionend', onComposition, true);
   const onVisibility = () => {
+    inline.host.toggleAttribute('data-paused', document.hidden);
+    panelHost.toggleAttribute('data-suspended', document.hidden);
+    ambient?.visibility();
     if (document.hidden) {
+      galaxy?.pause();
+      clearMotion();
+      island.stop();
+      stopAudio();
+      trackRun(null);
       taskBoard?.setEnvironments([]);
       insightsBoard?.setEnvironments([]);
     } else { update(); position(); }
+    syncTimer();
   };
   window.addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', onVisibility);
@@ -1358,14 +2195,54 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   update();
   checkVersion();
   const updateTimer = setInterval(checkVersion, 6 * 60 * 60 * 1000);
-  const timer = setInterval(() => { if (!document.hidden) update(); }, 750);
+  window.addEventListener('pagehide', closeDesktopMonitor);
+  const resumeDesktopMonitor = () => { monitorDisposed = false; updateMonitorControls(); syncTimer(); };
+  window.addEventListener('pageshow', resumeDesktopMonitor);
+  function poll() {
+    if (!document.hidden) { update(); return; }
+    if (!monitorActive || monitorBusy) return;
+    let composer, timeline, snapshot;
+    try {
+      if (activeForm?.isConnected) readUsage(activeForm, false, (props, items) => {
+        composer = props;
+        timeline = items;
+      });
+      snapshot = readActivity?.(sidebar.host.parentElement);
+    } catch { /* A hidden or suspended host may have no current state. */ }
+    pushMonitor(sampleMonitorRun(composer, timeline, snapshot), snapshot);
+  }
+  let timer, disposed = false;
+  function syncTimer() {
+    if (disposed) {
+      if (timer) { clearInterval(timer); timer = undefined; }
+      return;
+    }
+    const needed = !document.hidden || monitorActive;
+    if (needed && !timer) timer = setInterval(poll, 750);
+    else if (!needed && timer) { clearInterval(timer); timer = undefined; }
+  }
+  syncTimer();
   return () => {
+    disposed = true;
     clearTimeout(closeTimer);
     clearInterval(updateTimer);
     request?.abort();
     request = null;
     clearTimeout(hoverTimer);
-    clearInterval(timer);
+    if (timer) { clearInterval(timer); timer = undefined; }
+    ambient?.dispose();
+    closeDesktopMonitor();
+    window.removeEventListener('pagehide', closeDesktopMonitor);
+    window.removeEventListener('pageshow', resumeDesktopMonitor);
+    closeGalaxy();
+    galaxy?.dispose?.();
+    island.dispose();
+    clearTimeout(copyTimer);
+    clearMotion();
+    stopAudio();
+    document.removeEventListener('compositionstart', onComposition, true);
+    document.removeEventListener('compositionend', onComposition, true);
+    unsubscribe?.();
     taskBoard?.dispose();
     insightsBoard?.dispose();
     window.removeEventListener('resize', onResize);

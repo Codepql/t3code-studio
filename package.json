@@ -1,6 +1,6 @@
 {
   "name": "t3code-zh-cn",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "T3 Code 简体中文本地化补丁与命令行工具",
   "repository": {
     "type": "git",
@@ -15,7 +15,7 @@
     "t3code-zh-cn": "bin/t3code-zh-CN.mjs"
   },
   "scripts": {
-    "check": "node --check src/core/patch.mjs && node --check src/core/lib.mjs && node --check src/core/platform.mjs && node --check src/enhance/index.mjs && node --check src/enhance/overlay.mjs && node --check src/enhance/session-data.mjs && node --check src/enhance/session-view.mjs && node --check src/enhance/turn-data.mjs && node --check src/enhance/turn-view.mjs && node --check src/enhance/agent-data.mjs && node --check src/enhance/task-data.mjs && node --check src/enhance/insights-data.mjs && node --check src/enhance/provider-text.mjs && node --check bin/t3code-zh-CN.mjs && node --check tools/build-dict.mjs",
+    "check": "node --check src/core/patch.mjs && node --check src/core/lib.mjs && node --check src/core/platform.mjs && node --check src/enhance/session-run.mjs && node --check src/enhance/design/ambient-background.mjs && node --check src/enhance/preferences/theme-library.mjs && node --check src/enhance/design/reports.mjs && node --check src/enhance/design/agent-galaxy.mjs && node --check src/enhance/design/island.mjs && node --check src/enhance/design/context-gauge.mjs && node --check src/enhance/design/themes.mjs && node --check src/enhance/preferences/appearance.mjs && node --check src/enhance/index.mjs && node --check src/enhance/overlay.mjs && node --check src/enhance/session-data.mjs && node --check src/enhance/session-view.mjs && node --check src/enhance/turn-data.mjs && node --check src/enhance/turn-view.mjs && node --check src/enhance/agent-data.mjs && node --check src/enhance/task-data.mjs && node --check src/enhance/insights-data.mjs && node --check src/enhance/provider-text.mjs && node --check bin/t3code-zh-CN.mjs && node --check tools/build-dict.mjs && node --check tools/verify-acceptance.mjs && node --check tools/verify-dashboard.mjs && node --check tools/verify-island.mjs && node --check tools/verify-themes.mjs",
     "test": "node --test",
     "pack:check": "npm pack --dry-run",
     "prepublishOnly": "npm run check && npm test"

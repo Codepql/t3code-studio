@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { archive, localizeArchive, PATCH_MARKER, sha } from './lib.mjs';
 import { buildEnhanceExpression, packageVersion } from '../enhance/index.mjs';
@@ -28,6 +29,8 @@ const rules = {
 };
 const dictionarySha256 = sha(Buffer.from(JSON.stringify(rules.dict)));
 const enhanceFiles = [
+  'design/themes.mjs', 'design/context-gauge.mjs', 'design/agent-galaxy.mjs', 'design/island.mjs', 'session-run.mjs', 'preferences/appearance.mjs',
+  'design/reports.mjs', 'design/ambient-background.mjs', 'preferences/theme-library.mjs',
   'index.mjs', 'overlay.mjs', 'session-data.mjs', 'session-view.mjs',
   'turn-data.mjs', 'turn-view.mjs', 'agent-data.mjs',
   'task-data.mjs', 'insights-data.mjs', 'provider-text.mjs',
@@ -35,6 +38,7 @@ const enhanceFiles = [
 const rulesSha256 = sha(Buffer.concat([
   Buffer.from(packageVersion),
   fs.readFileSync(path.join(home, 'src', 'core', 'updater.mjs')),
+  fs.readFileSync(path.join(home, 'src', 'core', 'desktop-monitor.ps1')),
   fs.readFileSync(path.join(home, 'src', 'core', 'lib.mjs')),
   ...enhanceFiles.map(name => fs.readFileSync(path.join(home, 'src', 'enhance', name))),
   Buffer.from(JSON.stringify(rules.literalOverrides)), Buffer.from(JSON.stringify(rules.displayMaps)), Buffer.from(JSON.stringify(rules.formatters)), Buffer.from(JSON.stringify(rules.contextTranslations))
@@ -73,17 +77,43 @@ function removeHelper(name) {
     if (fs.existsSync(file) && name === 'update-' + sha(fs.readFileSync(file)) + '.mjs') fs.unlinkSync(file);
   } catch { console.warn('旧更新助手暂时被占用，已保留。'); }
 }
-function swap(buffer, expectedCurrentHash) {
+async function swap(buffer, expectedCurrentHash) {
   // Same-directory rename replaces the archive without an interval where it is absent.
   const temp = target + '.t3zh-' + process.pid + '.tmp';
   try {
     fs.writeFileSync(temp, buffer, { flag: 'wx' });
     if (sha(fs.readFileSync(temp)) !== sha(buffer)) throw Error('临时文件写入校验失败。');
     ensureClosed(installDir);
-    if (sha(fs.readFileSync(target)) !== expectedCurrentHash) throw Error('资源在操作期间发生变化，已停止。');
-    fs.renameSync(temp, target);
+    const current = fs.readFileSync(target);
+    if (sha(current) !== expectedCurrentHash) throw Error('资源在操作期间发生变化，已停止。');
+    let locked;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        fs.renameSync(temp, target);
+        locked = null;
+        break;
+      } catch (error) {
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+        locked = error;
+        await delay(150 * (attempt + 1));
+      }
+    }
+    if (locked) {
+      // Editors or preview windows may hold server.asar open for reading with shared write access.
+      // They block rename/replace but allow an in-place write; verify the result either way.
+      try {
+        fs.writeFileSync(target, buffer);
+        if (sha(fs.readFileSync(target)) !== sha(buffer)) throw Error('原地写入校验失败');
+        console.warn('提示：server.asar 正被其他程序占用（例如编辑器打开了该文件），已改为原地写入并通过 SHA256 校验。建议关闭占用它的编辑器标签或预览窗口。');
+      } catch {
+        try {
+          if (sha(fs.readFileSync(target)) !== expectedCurrentHash) fs.writeFileSync(target, current);
+        } catch { /* 保留原始错误，由下方统一提示。 */ }
+        throw Error('无法替换 T3 Code 资源：目标文件正被其他程序占用。请完全退出 T3 Code（包括托盘和其他窗口），并关闭打开 server.asar 的编辑器或预览窗口后重试；当前资源未被修改。');
+      }
+    }
   } finally {
-    if (fs.existsSync(temp)) fs.unlinkSync(temp);
+    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch { /* 保留临时文件，避免覆盖最后的错误信息。 */ }
   }
 }
 try {
@@ -118,7 +148,7 @@ try {
       ensureClosed(installDir);
       const backup = fs.readFileSync(backupPath(state.originalSha256));
       if (sha(backup) !== state.originalSha256) throw Error('备份校验失败，未执行恢复。');
-      swap(backup, currentHash);
+      await swap(backup, currentHash);
       atomicJson(stateFile, { ...state, status: 'restored', restoredAt: new Date().toISOString() });
       removeHelper(state.helper);
       console.log('已恢复原始英文资源，SHA256 与安装前完全一致。现在可以正常启动 T3 Code。');
@@ -130,21 +160,22 @@ try {
   } else {
     // Never back up an already-patched archive as if it were the English original.
     if (original.includes(PATCH_MARKER)) throw Error('资源已含有中文补丁，但没有匹配的安装记录，未做修改。请重新安装 T3 Code 后再汉化。');
+    if (mode === 'apply' || mode === 'upgrade') ensureClosed(installDir);
     const desktop = archive(original).entries.some(item =>
       item.path === 'apps/server/dist/bin.mjs' && !item.entry.unpacked && !item.entry.link);
     const updater = desktop ? updaterConfig(installDir, dataRoot, packageVersion) : null;
     const enhanceScript = buildEnhanceExpression(original, rules.dict,
-      updater && { port: updater.port, token: updater.token });
+      updater && { port: updater.port, token: updater.token, monitor: Boolean(updater.monitorScript) });
     const updateScript = updater && `(${serveUpdates})(${JSON.stringify(updater)}).catch(() => {})`;
     const result = localizeArchive(original, { ...rules, enhanceScript, updateScript });
     if (mode === 'upgrade' && state?.helper && patchedByUs() && !result.dashboardInjected) {
-      throw Error('新版仪表盘无法挂载，已保留当前补丁。');
+      throw Error('新版星空驾驶舱无法挂载，已保留当前补丁。');
     }
     for (const item of result.nativeWarnings) console.warn('原生消息规则跳过 ' + path.basename(item.path) + '：' + item.reason);
     if (!result.patched) throw Error('没有匹配到可翻译的界面文字，未做修改。');
     const patchedSha256 = sha(result.patched);
     console.log(`扫描完成：T3 Code ${version}，${result.fileCount} 个界面文件，${result.count} 处中文替换。未收录的文字保留英文。`);
-    if (result.dashboardInjected) console.log('已内置增强仪表盘（5 视图 Bento 面板 + 输入框胶囊 + 回复 Token 微胶囊），直接打开 T3 Code 即可使用。');
+    if (result.dashboardInjected) console.log('已内置星空驾驶舱（5 视图 Bento 面板 + 输入框胶囊 + 回复 Token 微胶囊），直接打开 T3 Code 即可使用。');
     if (result.nativeMessageCount || result.nativeRichTextCount) {
       const rich = result.nativeRichTextCount ? `、${result.nativeRichTextCount} 条中文富文本` : '';
       console.log(`已接入 ${result.nativeMessageCount} 条中文消息${rich}，支持默认英语模式。`);
@@ -161,7 +192,16 @@ try {
         fs.copyFileSync(path.join(home, 'src/core/updater.mjs'), temp, fs.constants.COPYFILE_EXCL);
         fs.renameSync(temp, updater.helper);
       }
-      if (!fs.existsSync(backup)) fs.writeFileSync(backup, original, { flag: 'wx' });
+      if (!fs.existsSync(backup) || sha(fs.readFileSync(backup)) !== originalSha256) {
+        const backupTemp = backup + '.' + process.pid + '.tmp';
+        try {
+          fs.writeFileSync(backupTemp, original, { flag: 'wx' });
+          if (sha(fs.readFileSync(backupTemp)) !== originalSha256) throw Error('原始备份校验失败。');
+          fs.renameSync(backupTemp, backup);
+        } finally {
+          if (fs.existsSync(backupTemp)) fs.unlinkSync(backupTemp);
+        }
+      }
       if (sha(fs.readFileSync(backup)) !== originalSha256) throw Error('原始备份校验失败。');
       // Persist recovery information BEFORE touching installed resources.
       const record = {
@@ -170,7 +210,7 @@ try {
         fileCount: result.fileCount, replacementCount: result.count, nativeMessageCount: result.nativeMessageCount || 0, preparedAt: new Date().toISOString()
       };
       atomicJson(stateFile, patchedByUs() ? { ...record, previous: state } : record);
-      swap(result.patched, currentHash);
+      await swap(result.patched, currentHash);
       atomicJson(stateFile, { ...record, status: 'applied', appliedAt: new Date().toISOString() });
       if (state?.helper !== helper) removeHelper(state?.helper);
       if (helper) console.log('已启用 Windows 汉化包一键更新助手。');
