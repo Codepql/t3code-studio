@@ -13,7 +13,20 @@
 
 <br /><br />
 
-![T3 Code 星空驾驶舱与实时汉化效果预览](https://raw.githubusercontent.com/Codepql/t3code-zh-cn/main/docs/preview.png)
+![T3 Code 星空驾驶舱 5 视图全景](https://raw.githubusercontent.com/Codepql/t3code-zh-cn/main/docs/plan/aurora/dashboard/compare.png)
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="https://raw.githubusercontent.com/Codepql/t3code-zh-cn/main/docs/plan/aurora/themes/compare.png" alt="多主题深浅双色效果" />
+      <br /><sub>多套主题与深浅双色</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="https://raw.githubusercontent.com/Codepql/t3code-zh-cn/main/docs/plan/aurora/desktop-appearance.png" alt="真实桌面端与外观设置面板" />
+      <br /><sub>真实桌面端与外观自定义</sub>
+    </td>
+  </tr>
+</table>
 
 </div>
 
