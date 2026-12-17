@@ -28,7 +28,8 @@ export function createThemeLibrary(appearance, env = window) {
     return { version: 1, name: entry.name.trim(), appearance: appearance.normalize(options) };
   }
   function portable(name, value) {
-    const { background, ...rest } = value;
+    // Local workspace copy and prompts do not belong in legacy portable themes.
+    const { background, workspace, ...rest } = value;
     if (background && background !== 'wallpaper') rest.background = background;
     return parse({ version:1, name, appearance:rest });
   }

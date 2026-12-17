@@ -102,6 +102,8 @@ export function readUsageSummary(result, expectedDays = []) {
     const totalTokens = uncached + cached + cacheWrite + output + reasoning;
     rows.push({
       day,
+      ...(![totals.uncachedInputTokens,totals.cachedInputTokens,totals.cacheCreationTokens,totals.outputTokens,totals.reasoningTokens]
+        .some(v=>Number.isSafeInteger(v)&&v>=0)?{validTokens:false}:{}),
       provider: text(bucket.provider) ?? 'unknown',
       model: text(bucket.model) ?? 'unknown',
       uncached,

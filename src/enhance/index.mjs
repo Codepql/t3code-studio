@@ -10,6 +10,15 @@ import { themes, themeCSS } from './design/themes.mjs';
 import { createContextGauge } from './design/context-gauge.mjs';
 import { createAgentGalaxy } from './design/agent-galaxy.mjs';
 import { createAmbientBackground } from './design/ambient-background.mjs';
+import { readFileSync } from 'node:fs';
+import { templates } from './design/workspace-templates.mjs';
+import { capyLook, tintCapy } from './design/capy-look.mjs';
+import { createCapyMessages } from './design/capy-messages.mjs';
+import { createCapyMonitor } from './design/capy-monitor.mjs';
+import { createCapy } from './design/capy.mjs';
+import { createWorkspaceTools } from './design/workspace-tools.mjs';
+import { createStudio } from './design/studio.mjs';
+import { createWorkspace } from './design/workspace.mjs';
 import { createThemeLibrary } from './preferences/theme-library.mjs';
 import { createInsightReports, createTurnReport, showReportPoster } from './design/reports.mjs';
 import { createIsland, islandCSS } from './design/island.mjs';
@@ -86,10 +95,27 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
       console.warn('无法读取当前版本的官方中文目录，将使用内置词典。');
     }
   }
+  const artwork = templates.map(template => {
+    const item = { ...template };
+    for (const layer of ['bg', 'hero', 'thumb']) {
+      const file = new URL('./design/art/' + item.id + '-' + layer + '.webp', import.meta.url);
+      item[layer] = 'data:image/webp;base64,' + readFileSync(file).toString('base64');
+    }
+    return item;
+  });
   const mountViews = `(readUsage, translation) => {
     const createContextGauge = (${createContextGauge});
     const createAgentGalaxy = (${createAgentGalaxy});
     const createAmbientBackground = (${createAmbientBackground});
+    const createWorkspaceTools = (${createWorkspaceTools});
+    const capySheet = "data:image/png;base64,${readFileSync(new URL('./design/capy.png',import.meta.url)).toString('base64')}";
+    const capyLook = (${capyLook});
+    const tintCapy = (${tintCapy});
+    const createCapyMessages = (${createCapyMessages});
+    const createCapyMonitor = (${createCapyMonitor});
+    const createCapy = (${createCapy});
+    const createStudio = (${createStudio});
+    const createWorkspace = appearance => (${createWorkspace})(appearance, ${JSON.stringify(artwork)});
     const createThemeLibrary = (${createThemeLibrary});
     const createInsightReports = (${createInsightReports});
     const showReportPoster = (${showReportPoster});
@@ -126,9 +152,9 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
       appearance.value.motion !== 'zen' && appearance.value.effects?.celebration !== false));
     return () => { disposeReplies(); disposeDashboard(); appearance.dispose(); };
   }`;
-  const readUsage = `(form, history, observe) => (${readSessionUsage})(form, history
+  const readUsage = `(form, history, observe, monitor) => (${readSessionUsage})(form, history
     ? (rows, threadId) => (${readTurnHistory})(rows, threadId, (${readCompletedTurn}))
-    : undefined, observe)`;
+    : undefined, observe, monitor ? (${readCompletedTurn}) : null)`;
   return `(${mountOverlay})(${JSON.stringify(dictionary)},${JSON.stringify(nativeSettings)},(${mountViews}),(${readUsage}),(${providerSettingsText}))`;
 }
 

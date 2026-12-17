@@ -1,3 +1,4 @@
+import { tintCapy } from '../enhance/design/capy-look.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -29,6 +30,8 @@ const rules = {
 };
 const dictionarySha256 = sha(Buffer.from(JSON.stringify(rules.dict)));
 const enhanceFiles = [
+  'design/workspace-tools.mjs', 'design/capy-look.mjs', 'design/capy-messages.mjs', 'design/capy-monitor.mjs', 'design/capy.mjs', 'design/capy.png', 'design/studio.mjs', 'design/workspace.mjs', 'design/workspace-templates.mjs',
+  ...fs.readdirSync(path.join(home, 'src/enhance/design/art')).filter(f => f.endsWith('.webp')).sort().map(f => 'design/art/' + f),
   'design/themes.mjs', 'design/context-gauge.mjs', 'design/agent-galaxy.mjs', 'design/island.mjs', 'session-run.mjs', 'preferences/appearance.mjs',
   'design/reports.mjs', 'design/ambient-background.mjs', 'preferences/theme-library.mjs',
   'index.mjs', 'overlay.mjs', 'session-data.mjs', 'session-view.mjs',
@@ -166,7 +169,7 @@ try {
     const updater = desktop ? updaterConfig(installDir, dataRoot, packageVersion) : null;
     const enhanceScript = buildEnhanceExpression(original, rules.dict,
       updater && { port: updater.port, token: updater.token, monitor: Boolean(updater.monitorScript) });
-    const updateScript = updater && `(${serveUpdates})(${JSON.stringify(updater)}).catch(() => {})`;
+    const updateScript = updater && `(${serveUpdates})(${JSON.stringify(updater)},(${tintCapy})).catch(() => {})`;
     const result = localizeArchive(original, { ...rules, enhanceScript, updateScript });
     if (mode === 'upgrade' && state?.helper && patchedByUs() && !result.dashboardInjected) {
       throw Error('新版星空驾驶舱无法挂载，已保留当前补丁。');

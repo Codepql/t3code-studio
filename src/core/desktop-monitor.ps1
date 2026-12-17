@@ -25,6 +25,24 @@ public static class T3WindowPlacement {
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", EntryPoint="GetWindowLongW")] static extern int Style(IntPtr h,int n);
+    [DllImport("user32.dll", EntryPoint="SetWindowLongW")] static extern int Style(IntPtr h,int n,int value);
+    [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
+    public static void Pass(IntPtr h,bool pass) {
+        int old=Style(h,-20), next=pass?old|32:old&~32;
+        if(old!=next) Style(h,-20,next);
+    }
+    public static bool Covered(IntPtr h) {
+        IntPtr f=GetForegroundWindow();
+        if(f==h || f==IntPtr.Zero) return false;
+        Rect r=Read(f), own=Read(h);
+        MonitorInfo info=new MonitorInfo();
+        info.Size=Marshal.SizeOf(typeof(MonitorInfo));
+        if(!GetMonitorInfo(MonitorFromRect(ref own,2),ref info))return false;
+        Rect m=info.Bounds;
+        return r.Left<=m.Left && r.Top<=m.Top && r.Right>=m.Right && r.Bottom>=m.Bottom;
+    }
     public static Rect Read(IntPtr hwnd) {
         Rect rect;
         GetWindowRect(hwnd, out rect);
@@ -280,6 +298,332 @@ function Save-Position {
             ConvertTo-Json -Compress | Set-Content -LiteralPath $positionFile -Encoding UTF8
     } catch {}
 }
+$petImage = [Windows.Controls.Image]::new()
+[Windows.Media.RenderOptions]::SetBitmapScalingMode($petImage,'NearestNeighbor')
+$script:pet = $null
+$script:capyFrames = @{}
+$script:poseStart = 0
+$script:peekStart=-1000
+$script:poseIndex = -1
+$petClock = [Diagnostics.Stopwatch]::StartNew()
+$petPopup = [Windows.Controls.Primitives.Popup]::new()
+$petPopup.PlacementTarget = $petImage
+$petPopup.Placement = 'Top'
+$petPopup.StaysOpen = $false
+$petPopup.AllowsTransparency = $true
+$card = [Windows.Controls.Border]::new()
+$card.Background='#F518162A'
+$card.BorderBrush='#997C70D6'
+$card.BorderThickness=[Windows.Thickness]::new(1)
+$card.Padding=[Windows.Thickness]::new(16)
+$card.CornerRadius=[Windows.CornerRadius]::new(14)
+$petReading = [Windows.Controls.TextBlock]::new()
+$petReading.Foreground='#FFF1DF'
+$petReading.FontSize=14
+$card.Width=320
+$body=[Windows.Controls.StackPanel]::new()
+$scroll=[Windows.Controls.ScrollViewer]::new()
+$scroll.VerticalScrollBarVisibility='Auto'
+$scroll.MaxHeight=[Math]::Min(490,[Windows.SystemParameters]::WorkArea.Height*0.75)
+$scroll.Content=$body
+$card.Child=$scroll
+$petReading.TextWrapping='Wrap'
+[void]$body.Children.Add($petReading)
+$scopeLabel=[Windows.Controls.TextBlock]::new()
+$scopeLabel.Text='额度范围 · 当前供应商账户'
+$scopeLabel.Foreground='#BAAED8'
+$scopeLabel.Margin='0,7,0,3'
+[void]$body.Children.Add($scopeLabel)
+$fields=[ordered]@{context='上下文已用';five='5 小时剩余';week='每周剩余';model='模型';project='项目';tokens='本轮 Token';cache='缓存命中率';today='今日 Token · 当前环境';recent='最近任务'}
+$lines=@{}
+foreach ($k in $fields.Keys) {
+    $row=[Windows.Controls.StackPanel]::new()
+    $row.Margin='0,5,0,3'
+    $text=[Windows.Controls.TextBlock]::new()
+    $text.Foreground='#F1EDFF'
+    $text.TextWrapping='Wrap'
+    $meter=[Windows.Controls.ProgressBar]::new()
+    $meter.Height=5
+    $meter.Margin='0,4,0,0'
+    $meter.Background='#43395B'
+    $meter.BorderThickness=0
+    $meter.Maximum=100
+    [void]$row.Children.Add($text)
+    [void]$row.Children.Add($meter)
+    [void]$body.Children.Add($row)
+    $lines[$k]=$row
+}
+$links=[Windows.Controls.WrapPanel]::new()
+$links.Margin='0,8,0,0'
+[void]$body.Children.Add($links)
+$nav=@{}
+foreach($entry in ([ordered]@{'return'='返回 T3';full='完整';pin='固定';dismiss='关闭';dashboard='星空驾驶舱';settings='设置'}).GetEnumerator()){
+    $b=[Windows.Controls.Button]::new()
+    $b.Content=$entry.Value
+    $b.Tag=$entry.Key
+    $b.Margin='2'
+    $b.Padding='7,4'
+    $b.Background='#443860'
+    $b.Foreground='#FFF2E4'
+    $b.BorderThickness=0
+    $nav[$entry.Key]=$b
+    $b.Add_Click({
+        param($sender,$event)
+        $key=$sender.Tag
+        if ($key -eq 'pin') {
+            $petPopup.StaysOpen=!$petPopup.StaysOpen
+            $sender.Content=if($petPopup.StaysOpen){'取消固定'}else{'固定'}
+            return
+        }
+        if ($key -ne 'full') { $petPopup.IsOpen=$false }
+        if ($key -in 'dashboard','settings','return') { Return-T3 }
+        if ($key -in 'full','dashboard','settings') { Send-Pet $key }
+    })
+    [void]$links.Children.Add($b)
+}
+$card.Add_PreviewKeyDown({
+    param($sender,$event)
+    if ($event.Key -eq 'Escape') { $petPopup.IsOpen=$false; $event.Handled=$true }
+})
+$script:lastPetDismiss=-1000
+$petPopup.Add_Closed({
+    if ([Windows.Input.Mouse]::LeftButton -eq 'Pressed') { $script:lastPetDismiss=$petClock.ElapsedMilliseconds }
+})
+$petPopup.Add_Opened({ [void]$nav['return'].Focus() })
+$window.Add_PreviewKeyDown({
+    param($sender,$event)
+    if ($event.Key -eq 'Escape') { $petPopup.IsOpen=$false }
+})
+function Update-Readings($info) {
+    $scopeLabel.Visibility='Collapsed'
+    $nav.full.Content=if ($info.full) { '极简' } else { '完整' }
+    $nav.dashboard.Visibility=$nav.settings.Visibility=if ($info.full) { 'Visible' } else { 'Collapsed' }
+    foreach($k in $fields.Keys) {
+        $row=$lines[$k]
+        if (!$info -or !$info.PSObject.Properties[$k]) { $row.Visibility='Collapsed'; continue }
+        $row.Visibility='Visible'
+        $text=$row.Children[0]
+        $bar=$row.Children[1]
+        $v=$info.$k
+        $percent=$k -in 'context','five','week','cache'
+        $warn=$k -eq 'context' -and $v -ge 80
+        $text.Foreground=if($warn){'#FFBE72'}else{'#F1EDFF'}
+        $value=if($null -eq $v){'—'}elseif($percent){"$v%"}elseif($v -is [string]){[Uri]::UnescapeDataString($v)}else{'{0:N0}' -f $v}
+        $text.Text=$fields[$k]+'    '+$value
+        if($warn){ $text.Text+=' · 偏高' }
+        $bar.Visibility='Collapsed'
+        if($percent -and $null -ne $v) {
+            $bar.Visibility='Visible'
+            $bar.Value=$v
+            $bar.Foreground=if($warn){'#FFB46D'}else{'#78DECF'}
+        }
+        if($k -in 'five','week') {
+            $scopeLabel.Visibility='Visible'
+            $due=$info.($k+'Reset')
+            $row.ToolTip=$null
+            $row.Focusable=$false
+            if($due) {
+                $mins=[Math]::Ceiling(($due-[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())/60000)
+                if($mins -gt 0) {
+                    $row.ToolTip='距重置 '+[Math]::Floor($mins/60)+' 小时 '+($mins%60)+' 分'
+                    $row.Focusable=$true
+                    if($row.IsKeyboardFocused){ $text.Text+=' · '+$row.ToolTip }
+                }
+            }
+        }
+    }
+}
+
+$petPopup.Child=$card
+$speech=[Windows.Controls.Primitives.Popup]::new()
+$speech.PlacementTarget=$petImage
+$speech.Placement='Top'
+$speech.AllowsTransparency=$true
+$cloud=[Windows.Controls.Border]::new()
+$cloud.Background='#F924203D'
+$cloud.BorderBrush='#B59AF6'
+$cloud.BorderThickness=[Windows.Thickness]::new(1)
+$cloud.CornerRadius=[Windows.CornerRadius]::new(16,16,16,4)
+$cloud.Padding=[Windows.Thickness]::new(15,10,15,10)
+$cloud.MaxWidth=260
+$cloud.Cursor='Hand'
+$words=[Windows.Controls.TextBlock]::new()
+$words.Foreground='#FFF1D9'
+$words.FontSize=14
+$words.TextWrapping='Wrap'
+$cloud.Child=$words
+$speech.Child=$cloud
+$cloud.Add_MouseLeftButtonUp({ $speech.IsOpen=$false; Return-T3 })
+function Show-Message($blocked) {
+    $msg=$script:pet.message
+    if (!$msg -or $msg.until -le [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) {
+        $speech.IsOpen=$false
+        return
+    }
+    if ($blocked -or $petPopup.IsOpen -or $petMenu.IsOpen -or $script:dragging) {
+        $script:seenMessage=$msg.id
+        $speech.IsOpen=$false
+        return
+    }
+    if ($script:seenMessage -eq $msg.id) { return }
+    $script:seenMessage=$msg.id
+    $words.Text=[Uri]::UnescapeDataString($msg.text)
+    $speech.IsOpen=$true
+    if ($msg.sound) { [System.Media.SystemSounds]::Asterisk.Play() }
+}
+$petMenu=[Windows.Controls.ContextMenu]::new()
+$petImage.ContextMenu=$petMenu
+$border.ContextMenu=[Windows.Controls.ContextMenu]::new()
+$enablePet=[Windows.Controls.MenuItem]::new()
+$enablePet.Header='切换到桌面宠物'
+$enablePet.Add_Click({ Send-Pet enabled })
+[void]$border.ContextMenu.Items.Add($enablePet)
+function Return-T3 {
+    try {
+        $parent = Get-Process -Id ([int]$env:T3ZH_MONITOR_PARENT)
+        if ($parent.MainWindowHandle -ne [IntPtr]::Zero) {
+            [T3WindowPlacement]::ShowWindowAsync($parent.MainWindowHandle,9) | Out-Null
+            [T3WindowPlacement]::SetForegroundWindow($parent.MainWindowHandle) | Out-Null
+        }
+    } catch {}
+}
+function Send-Pet([string]$action) {
+    [Console]::Out.WriteLine("pet:$action")
+    [Console]::Out.Flush()
+}
+function Invoke-PetMenu {
+    param($sender,$event)
+    $key=$sender.Tag
+    if ($key -eq 'return') { Return-T3; return }
+    if ($key -eq 'peek') { if ($script:pet.inspect) { $petPopup.IsOpen=!$petPopup.IsOpen }; return }
+    if ($key -in 'bar','round') { $script:round=$key -eq 'round'; Save-Position }
+    if ($key -in 'dashboard','settings') { Return-T3 }
+    Send-Pet $key
+}
+foreach ($entry in ([ordered]@{
+    'return'='返回 T3 Code';dashboard='星空驾驶舱';peek='迷你仪表盘';top='切换置顶'
+    motion='切换动画';bubble='悬停气泡';pass='鼠标穿透（从外观恢复）'
+    larger='放大';smaller='缩小';settings='装扮与设置';bar='迷你条';round='能量球'
+    rest='休息 30 分钟';hide='隐藏';off='关闭桌宠'
+}).GetEnumerator()) {
+    $item=[Windows.Controls.MenuItem]::new()
+    $item.Header=$entry.Value
+    $item.Tag=$entry.Key
+    $item.Add_Click(${function:Invoke-PetMenu})
+    [void]$petMenu.Items.Add($item)
+}
+$clickTimer=[Windows.Threading.DispatcherTimer]::new()
+$clickTimer.Interval=[TimeSpan]::FromMilliseconds([T3WindowPlacement]::GetDoubleClickTime())
+$clickTimer.Add_Tick({
+    $clickTimer.Stop()
+    if ($script:pet.inspect -and !$script:dragging) { $petPopup.IsOpen=!$script:wasOpen }
+})
+$petImage.Add_MouseWheel({
+    param($sender,$event)
+    if ($script:pet.wheel) {
+        if ($event.Delta -gt 0) { Send-Pet larger } else { Send-Pet smaller }
+    }
+})
+$petImage.Add_LostMouseCapture({ $script:origin=$null })
+$petImage.Add_MouseLeftButtonDown({
+    param($sender,$event)
+    $event.Handled=$true
+    $clickTimer.Stop()
+    if ($event.ClickCount -eq 2) { $script:origin=$null; $petPopup.IsOpen=$false; Return-T3; return }
+    $script:wasOpen=$petPopup.IsOpen -or ($petClock.ElapsedMilliseconds-$script:lastPetDismiss -lt 100)
+    $script:origin=$event.GetPosition($window)
+    [void]$petImage.CaptureMouse()
+})
+$petImage.Add_MouseMove({
+    param($sender,$event)
+    if (!$script:origin -or $event.LeftButton -ne 'Pressed') { return }
+    $point=$event.GetPosition($window)
+    if ([Math]::Abs($point.X-$script:origin.X)+[Math]::Abs($point.Y-$script:origin.Y) -lt 6) { return }
+    $script:origin=$null
+    $petImage.ReleaseMouseCapture()
+    $petPopup.IsOpen=$false
+    $script:dragging=$true
+    try { $window.DragMove() } catch {} finally { $script:dragging=$false }
+    Ensure-Visible -snap 24 -persist
+})
+$petImage.Add_MouseLeftButtonUp({
+    if (!$script:origin) { return }
+    $script:origin=$null
+    $petImage.ReleaseMouseCapture()
+    $script:loveUntil=$petClock.ElapsedMilliseconds+750
+    $clickTimer.Start()
+})
+function Set-Pet($packet) {
+    if ($packet.sheet) {
+        $stream=[IO.MemoryStream]::new([Convert]::FromBase64String($packet.sheet))
+        try {
+            $script:atlas=[Windows.Media.Imaging.BitmapFrame]::Create($stream,'PreservePixelFormat','OnLoad')
+            if ($script:atlas.PixelWidth -ne 768 -or $script:atlas.PixelHeight -lt 80) { throw 'atlas' }
+        } catch { $window.Close(); return } finally { $stream.Dispose() }
+    }
+    if ($packet.sheet) { $script:capyFrames.Clear() }
+    if (!$script:pet -and $packet.pet) { $script:peekStart=$petClock.ElapsedMilliseconds }
+    elseif ($script:pet -and $packet.pet.motion -and [Windows.SystemParameters]::ClientAreaAnimation -and ($packet.sheet -or $script:pet.outfit -ne $packet.pet.outfit)) {
+        $petImage.BeginAnimation([Windows.UIElement]::OpacityProperty,[Windows.Media.Animation.DoubleAnimation]::new(0.4,1.0,[Windows.Duration]::new([TimeSpan]::FromMilliseconds(240))))
+    }
+    $script:pet=$packet.pet
+    if (!$script:pet) {
+        $speech.IsOpen=$false
+        if ($window.Content -eq $petImage) {
+            $petPopup.IsOpen=$false
+            [T3WindowPlacement]::Pass($script:hwnd,$false)
+            $petImage.Source=$null; $script:atlas=$null; $script:capyFrames.Clear()
+            $window.Content=$border
+            $window.Topmost=$true
+            $window.Opacity=$opacity.Value
+            Set-Shape
+        }
+        return
+    }
+    if ($window.Content -ne $petImage) { $window.Content=$petImage }
+    $window.Width=$script:pet.size
+    $window.Height=$script:pet.size*80/96
+    $window.Topmost=$script:pet.top
+    $label=[Uri]::UnescapeDataString($script:pet.name)
+    $countText=if ($script:pet.snapshot.known) { $packet.active } else { '—' }
+    $petReading.Text="$label   ·   $($status.Text)  `n$elapsed · $countText 个活动会话"
+    Update-Readings $script:pet.snapshot
+    if (!$script:pet.inspect) { $petPopup.IsOpen=$false }
+    $petImage.ToolTip=if ($script:pet.bubble) { "$label · $($status.Text)" } else { $null }
+}
+function Draw-Pet($stale) {
+    $opt=$script:pet
+    $hidden=$opt.hidden -or ($opt.fullscreen -and [T3WindowPlacement]::Covered($script:hwnd))
+    [T3WindowPlacement]::Pass($script:hwnd,($hidden -or $opt.pass))
+    Show-Message ($stale -or $hidden -or $opt.pass -or !$opt.bubble)
+    if ($hidden -or $opt.pass) { $petPopup.IsOpen=$false }
+    if ($hidden) { $window.Opacity=0; $timer.Interval=[TimeSpan]::FromMilliseconds(400); return }
+    $window.Opacity=1
+    $now=$petClock.ElapsedMilliseconds
+    $idx=[int]$opt.pose
+    if ($stale) { Update-Readings $null; $idx=14; $petReading.Text='等待同步'; $petImage.ToolTip=$null }
+    elseif ($script:dragging) { $idx=10 }
+    elseif ($opt.eggs -and $idx -notin 5,6 -and $now -lt $script:loveUntil) { $idx=9 }
+    elseif ($idx -eq 0 -and $opt.eggs -and $opt.motion -and [Windows.SystemParameters]::ClientAreaAnimation -and $now-$script:peekStart -lt 800) { $idx=15 }
+    elseif ($idx -eq 0 -and $petImage.IsMouseOver) { $idx=8 }
+    if ($idx -ne $script:poseIndex) { $script:poseIndex=$idx; $script:poseStart=$now }
+    $ms=if ($idx -eq 4) { 75 } elseif ($idx -in 1,15) { 100 } elseif ($idx -eq 2) { 150 } else { 220 }
+    $frame=[int][Math]::Floor(($now-$script:poseStart)/$ms)%8
+    if ($idx -eq 15) { $frame=[int][Math]::Floor(($now-$script:peekStart)/100) }
+    if (!$opt.motion -or ![Windows.SystemParameters]::ClientAreaAnimation) { $frame=3; $ms=400 }
+    $timer.Interval=[TimeSpan]::FromMilliseconds($ms)
+    if ($opt.size -lt 128) { $idx+=16 }
+    $idx+=32*[int]$opt.outfit
+    if (($idx+1)*80 -gt $script:atlas.PixelHeight) { $idx=$idx%16 }
+    if (($idx+1)*80 -gt $script:atlas.PixelHeight) { $idx=0 }
+    $key=$idx*8+$frame
+    if (!$script:capyFrames.ContainsKey($key)) {
+        $crop=[Windows.Int32Rect]::new(($frame*96),($idx*80),96,80)
+        $script:capyFrames[$key]=[Windows.Media.Imaging.CroppedBitmap]::new($script:atlas,$crop)
+    }
+    $petImage.Source=$script:capyFrames[$key]
+}
+
 $shape.Add_Click({
     $script:anchor = [T3WindowPlacement]::Read($script:hwnd)
     $script:round = !$script:round
@@ -339,9 +683,15 @@ $timer.Add_Tick({
             $status.Text = $labels[$packet.phase]
             $elapsed = Format-Elapsed $packet.elapsed
             $metrics.Text = "$elapsed · $($packet.active) 个活动会话"
+            Set-Pet $packet
         }
         $stale = ([DateTime]::UtcNow - $script:last).TotalSeconds -gt 9
         if ($stale) { $status.Text = '等待状态'; $metrics.Text = '—' }
+        if ($script:pet) {
+            Draw-Pet $stale
+            if ($placementClock.ElapsedMilliseconds -ge 2000) { $placementClock.Restart(); Ensure-Visible }
+            return
+        }
         $running = !$stale -and $script:phase -in 'active','thinking','output','command','agents'
         $animate = $running -and $script:motion -ne 'zen' -and [Windows.SystemParameters]::ClientAreaAnimation
         $interval = if (!$animate) { 400 } elseif ($script:motion -eq 'ultra') { 60 } else { 120 }
@@ -379,7 +729,7 @@ $timer.Add_Tick({
         }
     } catch { $window.Close() }
 })
-$window.Add_Closing({ $timer.Stop(); Save-Position })
+$window.Add_Closing({ $timer.Stop(); $clickTimer.Stop(); $speech.IsOpen=$false; $petPopup.IsOpen=$false; Save-Position })
 $timer.Start()
 [Console]::Out.WriteLine('ready')
 $window.ShowDialog() | Out-Null

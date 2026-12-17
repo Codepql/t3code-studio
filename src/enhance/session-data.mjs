@@ -1,6 +1,6 @@
 // The 0.1.14 renderer passes the official details-card snapshot to a sibling
 // of the composer. Use the committed tree and match both halves of its identity.
-export function readSessionUsage(form, readHistory, observeRun) {
+export function readSessionUsage(form, readHistory, observeRun, monitorTurn) {
   const marker = Object.keys(form).find(key => key.startsWith('__reactFiber$'));
   const rootOf = fiber => { while (fiber?.return) fiber = fiber.return; return fiber; };
   let fiber = marker && form[marker];
@@ -11,15 +11,33 @@ export function readSessionUsage(form, readHistory, observeRun) {
   let scope = fiber;
   while (scope && !Object.hasOwn(scope.memoizedProps ?? {}, 'activeThreadId')) scope = scope.return;
   const composer = scope?.memoizedProps;
-  if (!composer?.environmentId || !composer.activeThreadId) return null;
+  if (!composer?.environmentId || !composer.activeThreadId) {
+    if (composer?.routeKind === 'draft' && composer.draftId) observeRun?.(composer);
+    return null;
+  }
 
   const visited = new Set();
   let remaining = 2500;
-  let details, history, timeline;
+  let details, history, timeline, monitorRows;
   const watchWork = observeRun && (composer.phase === 'running' ||
     composer.activeThread?.runtime?.status === 'running' || composer.activeThread?.latestRun?.status === 'running');
   function finish() {
-    observeRun?.(composer, timeline);
+    const runId=composer.activeThread?.runtime?.activeRunId ?? composer.activeThread?.activeRunId ??
+      composer.activeThread?.latestRun?.runId ?? composer.activeThread?.latestRunId;
+    const meta={provider:details?.providerInstanceId,project:composer.projectName,runId};
+    if(monitorTurn && runId && monitorRows){
+      for(let i=monitorRows.length-1;i>=0;i--){
+        const row=monitorRows[i];
+        if(row?.message?.threadId!==composer.activeThreadId || row.message.runId!==runId ||
+            row.message.role!=='assistant' || row.projectedItem?.item?.threadId!==composer.activeThreadId ||
+            row.projectedItem?.item?.runId!==runId || row.projectedItem?.visibility==='inherited')continue;
+        const turn=monitorTurn(row);
+        if(turn && !turn.partial && turn.input!=null && turn.output!=null &&
+          Number.isSafeInteger(turn.input+turn.output))meta.tokens=turn.input+turn.output;
+        break;
+      }
+    }
+    observeRun?.(composer, timeline,meta);
     return details ? { ...snapshot(details), history: history ?? [] } : null;
   }
   function matchesTimeline(node) {
@@ -45,14 +63,15 @@ export function readSessionUsage(form, readHistory, observeRun) {
           usage && Object.hasOwn(usage, 'contextWindow') && Array.isArray(usage.providers)) {
         details ??= usage;
       }
-      if (((readHistory && history == null) || (watchWork && !timeline)) &&
+      if (((readHistory && history == null) || (watchWork && !timeline) || (monitorTurn && !monitorRows)) &&
           Array.isArray(props?.data) && matchesTimeline(node)) {
+        if(monitorTurn && !monitorRows && props.data.some(row=>row?.message?.threadId===composer.activeThreadId))monitorRows=props.data;
         if (readHistory && history == null) history = readHistory(props.data, composer.activeThreadId);
         if (watchWork && props.data.slice(-100).some(row => row?.projectedItem?.item?.threadId === composer.activeThreadId)) {
           timeline = props.data;
         }
       }
-      if (details && (!readHistory || history != null) && (!watchWork || timeline)) return finish();
+      if (details && (!readHistory || history != null) && (!watchWork || timeline) && (!monitorTurn || monitorRows)) return finish();
       if (node.child) pending.push(node.child);
     }
   }

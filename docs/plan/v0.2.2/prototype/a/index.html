@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T3 · 工作空间原型</title><link rel="stylesheet" href="style.css">
+<body>
+<header><b>T3 / A　模拟演示</b><select id="theme" aria-label="主题"><option>卡皮巴拉工坊</option><option>赛博霓虹</option></select>
+<button id="width">窄窗</button><button id="guide">构图线</button><button id="motion">静帧</button>
+<button id="reset">新会话</button><button id="done">任务完成</button></header>
+<main>
+<section id="home">
+<div id="hero"><canvas id="sky" width="480" height="160"></canvas>
+<canvas class="pet" width="96" height="80"></canvas>
+<article><small id="edition">08　/　CAPY STUDIO</small><h1>别急，先喝口咖啡。</h1><span id="sub">Bug 总会解决的，实在不行明天再说。</span></article><i title="裁切焦点"></i></div>
+<nav><button data-text="帮我规划一个新功能">构建功能</button><button data-text="帮我审查当前代码">审查代码</button><button data-text="排查这个问题">修复问题</button><button data-text="给我三个创意方向">激发灵感</button></nav>
+</section>
+<section id="chat" hidden><small>本地模拟会话</small><p id="message"></p><strong id="reply"></strong></section>
+<form><textarea required aria-label="模拟消息" placeholder="今天，想创造点什么？"></textarea><footer><small id="hint">仅在本地演示</small><button>发送 ↑</button></footer></form>
+</main>
+<button id="buddy" aria-label="卡皮仪表盘" aria-expanded="false"><canvas class="pet" width="96" height="80"></canvas></button>
+<aside hidden><small>CAPY MONITOR　/　模拟数据</small><h3 id="status">空闲</h3>
+上下文已用 62%<meter min="0" max="100" value="62"></meter>
+5 小时剩余 73%<meter min="0" max="100" value="73"></meter>
+每周剩余 81%<meter min="0" max="100" value="81"></meter>
+<p id="detail" hidden>模型　Demo　·　本轮 12.8K Token<br>缓存命中率　86%</p>
+<footer><button id="more">完整模式</button><button id="back">返回 T3</button><button id="close">关闭</button></footer></aside>
+<script src="scene.js"></script><script src="capy.js"></script><script src="app.js"></script></body></html>

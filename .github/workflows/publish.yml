@@ -63,6 +63,11 @@ jobs:
           fi
           npm whoami --registry=https://registry.npmjs.org/
 
+      - name: Use commit-pinned image URLs in the npm README
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          sed -Ei "s#\./docs/(showcase/[a-z-]+|plan/aurora/dashboard/compare)\.png#https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/\1.png#g" README.md
+
       - name: Publish to npm
         if: steps.version.outputs.exists == 'false'
         env:

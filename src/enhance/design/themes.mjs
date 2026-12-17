@@ -73,7 +73,7 @@ export function themeCSS(theme, mode, options = {}) {
   const tint = Array.isArray(options.tint) && options.tint.length === 2 &&
     options.tint.every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))
     ? 'light-dark(' + options.tint.join(',') + ')' : 'var(--enhance-accent)';
-  const scope = ':is(#t3code-enhance-session-usage,#t3code-enhance-dashboard-entry,#t3code-enhance-dashboard-panel,[data-t3code-enhance-reply-usage],[data-t3code-enhance-report],[data-t3code-poster])';
+  const scope = ':is(#t3code-dream-space,#t3code-enhance-session-usage,#t3code-enhance-dashboard-entry,#t3code-enhance-dashboard-panel,[data-t3code-enhance-reply-usage],[data-t3code-enhance-report],[data-t3code-poster])';
   const colors = ['bg', 'text', 'muted', 'accent', 'input', 'cache', 'output'].map(key =>
     '--enhance-' + key + ':light-dark(' + theme[key].join(',') + ');').join('\n');
   const scheme = mode === 'auto'

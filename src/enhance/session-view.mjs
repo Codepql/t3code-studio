@@ -1,6 +1,8 @@
+import { createCapy, capySheet } from './design/capy.mjs';
 import { createContextGauge } from './design/context-gauge.mjs';
 import { createAgentGalaxy } from './design/agent-galaxy.mjs';
 import { createAmbientBackground } from './design/ambient-background.mjs';
+import { createWorkspace } from './design/workspace.mjs';
 import { createThemeLibrary } from './preferences/theme-library.mjs';
 import { createInsightReports, showReportPoster } from './design/reports.mjs';
 import { createIsland, islandCSS } from './design/island.mjs';
@@ -22,6 +24,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     return element;
   };
   const shapes = {
+    paw:'M12 10c-2 0-3.2 1.9-4.5 3.5C6 15 4 16 4 18.2 4 20.3 5.8 22 8 21.4c3.1-.9 4.9-.9 8 0 2.2.6 4-1.1 4-3.2 0-2.2-2-3.2-3.5-4.7C15.2 11.9 14 10 12 10ZM3.2 6.5a2.2 3 0 1 0 .1 0ZM9 1.6a2.2 3.2 0 1 0 .1 0ZM15 1.6a2.2 3.2 0 1 0 .1 0ZM20.8 6.5a2.2 3 0 1 0 .1 0Z',
     approval: 'M12 3l9 4v5c0 4-4 7-9 10-5-3-9-6-9-10V7zM12 8v5m0 3v.1',
     input: 'M4 4h16v13H9l-5 4zM8 9h8m-8 4h5',
     active: 'M8 4l12 8-12 8z',
@@ -39,7 +42,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     insights: 'M4 19h16M7 16v-5m5 5V7m5 9v-8',
     empty: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Zm4 5h8m-6 3h4',
   };
-  const filledShapes = new Set(['github']);
+  const filledShapes = new Set(['github','paw']);
   function icon(name) {
     const ns = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
@@ -234,9 +237,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     audio = undefined;
   }
   function completionSound(key, runId) {
-    if (!appearance?.value.sound || !key || !runId || document.hidden || !document.hasFocus()) return;
+    if (capy.quiet || !appearance?.value.sound || !key || !runId || document.hidden || !document.hasFocus()) return;
     const play = () => {
-      if (!appearance.value.sound || !inline.host.isConnected || document.hidden || !document.hasFocus()) return;
+      if (capy.quiet || !appearance.value.sound || !inline.host.isConnected || document.hidden || !document.hasFocus()) return;
       try {
         const storageKey = 't3code-enhance:played-runs';
         const receipt = JSON.stringify([key, runId]);
@@ -311,18 +314,47 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   appearanceButton.setAttribute('aria-controls', 'appearance-settings');
   const settings = make('div', '', 'appearance-settings');
   settings.id = 'appearance-settings';
+  const themeButton = make('button','主题','entry appearance');
+  const petButton = make('button','桌面宠物','entry monitor-button pet-entry');
+  petButton.prepend(icon('paw'));
+  const pages = {};
+  const triggers = {theme:themeButton,appearance:appearanceButton,pet:petButton};
+  for(const [key,button] of Object.entries(triggers)){
+    button.type='button';
+    button.hidden=key!=='pet'&&!appearance;
+    const page=pages[key]=make('div','','settings-page '+key+'-page');
+    page.id='dashboard-settings-'+key;
+    page.setAttribute('role','region');
+    page.setAttribute('aria-label',button.textContent);
+    button.setAttribute('aria-controls',page.id);
+    settings.append(page);
+  }
+  let activePage, settingsActions, settingsNotice;
   const ambient = appearance ? createAmbientBackground() : null;
+  const workspace = appearance ? createWorkspace(appearance) : null;
   let rehearsal;
   function showSettings(open) {
+    if(open&&activePage==='appearance'&&open!=='appearance')rehearsal?.reset();
     if (!open) {
+      if(settingsNotice)settingsNotice.textContent='';
       rehearsal?.reset();
       ambient?.cancel();
+      workspace?.resetDrafts();
       appearance?.cancel();
     }
     settings.hidden = !open;
-    appearanceButton.setAttribute('aria-expanded', String(open));
+    activePage=open||null;
+    for(const [key,page] of Object.entries(pages)){
+      page.hidden=key!==activePage;
+      triggers[key].setAttribute('aria-expanded',String(!page.hidden));
+    }
+    if(settingsActions)settingsActions.hidden=!open||open==='pet';
+    settings.scrollTop=0;
   }
   showSettings(false);
+  for(const [key,button] of Object.entries(triggers)){
+    button.onclick=()=>{showSettings(activePage===key?false:key);position();};
+  }
   // Only the artwork is shared with the composer. No run tracker or completion events.
   function createRehearsal() {
     const phases = [
@@ -355,7 +387,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     choices.setAttribute('role', 'group');
     choices.setAttribute('aria-label', '演示状态');
     box.append(heading, choices);
-    settings.append(box);
+    pages.appearance.append(box);
     let index = 0, timer, paused = false;
     const duration = 1800;
     let remaining = duration, deadline;
@@ -391,7 +423,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       play.textContent = '继续演示';
     }
     function advance(delay) {
-      if (!box.open || settings.hidden || document.hidden || disposed) return reset();
+      if (!box.open || pages.appearance.hidden || document.hidden || disposed) return reset();
       paused = false;
       box.removeAttribute('data-still');
       play.textContent = '暂停演示';
@@ -448,7 +480,14 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   }
   let unsubscribe;
   if (appearance) {
-    function picker(label, options) {
+    const labelFor=text=>make('div',text,'setting-label');
+    function fold(title){
+      const section=make('details','','setting-fold');
+      section.append(make('summary',title));
+      return section;
+    }
+    const fine=fold('透明度、模糊与圆角'), effects=fold('特效与提示音'), wallpaperFold=fold('背景与壁纸');
+    function picker(label, options, target=pages.appearance) {
       const group = make('div', '', 'choices');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', label);
@@ -458,19 +497,23 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
         button.value = value;
         group.append(button);
       }
-      settings.append(group);
+      target.append(group);
       return group;
     }
-    const theme = picker('主题', Object.fromEntries(Object.entries(appearance.themes).map(([key, item]) => [key, item.label])));
+    workspace.settings(pages.theme, make, save);
+    pages.appearance.append(labelFor('驾驶舱配色'));
+    const theme = picker('驾驶舱配色', Object.fromEntries(Object.entries(appearance.themes).map(([key, item]) => [key, item.label])));
     for (const button of theme.children) {
       const swatch = make('span', '', 'swatch');
       const { accent, cache } = appearance.themes[button.value];
       swatch.style.background = 'linear-gradient(135deg, light-dark(' + accent.join() + '), light-dark(' + cache.join() + '))';
       button.prepend(swatch);
     }
-    rehearsal = createRehearsal();
+    pages.appearance.append(labelFor('明暗模式'));
     const mode = picker('明暗模式', { auto: '跟随宿主', light: '浅色', dark: '深色' });
+    pages.appearance.append(labelFor('动效强度'));
     const intensity = picker('动效强度', { zen: 'Zen 节能', pro: 'Pro 标准', ultra: 'Ultra 极致' });
+    pages.appearance.append(labelFor('面板材质'));
     const material = picker('材质', { glass: '磨砂玻璃', solid: '实色' });
     const sliders = new Map();
     for (const [key, text, min, max, unit] of [
@@ -485,7 +528,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       input.setAttribute('aria-label', text);
       const value = make('output');
       label.append(make('span', text), input, value);
-      settings.append(label);
+      (key==='backgroundStrength'?wallpaperFold:fine).append(label);
       sliders.set(key, { input, value, unit });
       input.oninput = () => save({ ...appearance.value, [key]: Number(input.value) });
     }
@@ -507,16 +550,16 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       switches.set(key, button);
       toggles.append(button);
     }
-    settings.append(toggles);
+    effects.append(toggles);
     const reset = make('button', '恢复默认', 'entry');
-    const apply = make('button', '保存外观', 'entry');
+    const apply = make('button', '保存更改', 'entry');
     const cancel = make('button', '取消预览', 'entry');
     reset.type = apply.type = cancel.type = 'button';
-    const notice = make('span');
+    const notice = settingsNotice = make('span');
     notice.setAttribute('role', 'status');
     const background = picker('动态背景', {
       off:'关闭背景', aurora:'极光流体', stars:'星空', grid:'点阵', matrix:'数字雨', particles:'漂浮微粒', contours:'等高线',
-    });
+    },wallpaperFold);
     for (const button of background.children) button.onclick = () => save({
       ...appearance.value, background: button.value,
     });
@@ -541,11 +584,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       } catch (error) { if (!settings.hidden) notice.textContent = error.message || '壁纸无法打开'; }
     };
     backdrop.append(pauseBackground, maskBackground, pickWallpaper, wallpaper);
-    settings.append(backdrop);
+    wallpaperFold.prepend(background,backdrop);
+    pages.appearance.append(wallpaperFold,fine,effects);
+    rehearsal = createRehearsal();
 
     const library = createThemeLibrary(appearance);
     const libraryPanel = make('details', '', 'theme-library');
-    libraryPanel.append(make('summary', '本地主题库'));
+    libraryPanel.append(make('summary', '本地配色与外观库'));
     const name = make('input');
     name.type = 'text';
     name.maxLength = 48;
@@ -577,7 +622,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     function selectTheme(entry) {
       name.value = entry.name;
       ambient.cancel();
-      save(entry.appearance);
+      save({ ...entry.appearance, workspace: appearance.value.workspace });
     }
     saved.onchange = () => {
       const entry = library.saved.find(item => item.name === saved.value);
@@ -599,7 +644,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       library.save(entry);
       refreshLibrary();
       saved.value = entry.name;
-      notice.textContent = '已保存到本地主题库';
+      notice.textContent = '已保存到本地配色与外观库';
     });
     libraryButton('导出 JSON', () => library.export(portable()));
     libraryButton('移除收藏', () => {
@@ -625,14 +670,15 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     tintReset.onclick = () => save({ ...appearance.value, tint: undefined });
     tintControls.append(tintReset);
     libraryPanel.append(name, saved, themeFile, tintControls, libraryActions);
-    settings.append(libraryPanel);
-    const actions = make('div', '', 'appearance-actions');
+    theme.after(libraryPanel);
+    const actions = settingsActions = make('div', '', 'appearance-actions');
     actions.append(notice, reset, cancel, apply);
     settings.append(actions);
     function syncAppearance() {
       rehearsal.syncMotion();
       const value = appearance.value;
       ambient.apply(value);
+      workspace.sync();
       for (const [index, field] of colorInputs.entries()) {
         field.value = (value.tint ?? appearance.themes[value.theme].accent)[index];
       }
@@ -692,24 +738,38 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
         };
       }
     }
-    reset.onclick = () => { ambient.cancel(); save(null); };
-    cancel.onclick = () => { rehearsal.reset(); ambient.cancel(); appearance.cancel(); notice.textContent = ''; };
+    reset.onclick = () => {
+      const {workspace:space}=appearance.value;
+      if(activePage==='theme'){
+        workspace.resetDrafts();
+        const custom = space?.template === 'custom' ? space : space?.custom;
+        save({...appearance.value,workspace:{version:1,template:'orbit',copies:space?.copies,custom}});
+      }else{
+        ambient.cancel();
+        save({workspace:space});
+      }
+    };
+    cancel.onclick = () => { rehearsal.reset(); ambient.cancel(); workspace.resetDrafts(); appearance.cancel(); notice.textContent = ''; };
     apply.onclick = async () => {
-      const value = appearance.value;
       apply.disabled = true;
       try {
+        const upload = workspace.pendingUpload;
+        if (upload) await upload;
+        if (settings.hidden || upload !== workspace.pendingUpload) return;
+        const value = appearance.value;
         if (value.background === 'wallpaper') await ambient.commit();
         else ambient.cancel();
         if (settings.hidden || appearance.value !== value) return;
-        notice.textContent = appearance.save(value) ? '外观已保存' : '仅本窗口生效';
+        workspace.resetDrafts();
+        notice.textContent = appearance.save(value) ? '已保存' : '仅本窗口生效';
       } catch { notice.textContent = '无法保存壁纸，当前预览仍可取消。'; }
       finally { apply.disabled = false; }
     };
     unsubscribe = appearance.subscribe(() => { clearMotion(); island.stop(); syncAppearance(); });
     syncAppearance();
-    appearanceButton.onclick = () => { notice.textContent = ''; showSettings(settings.hidden); position(); };
+
   }
-  headerActions.append(appearanceButton, language, close);
+  headerActions.append(themeButton, appearanceButton, language, close);
   heading.append(headerTitle, headerActions);
   const content = make('div', '', 'content');
   content.onpointermove = event => {
@@ -898,13 +958,25 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   monitorStatus.setAttribute('role', 'status');
   monitorStatus.hidden = true;
   const monitorSection = make('div', '', 'monitor-section');
-  monitorSection.hidden = !updater?.monitor;
-  monitorSection.append(monitorButton, monitorStatus);
+
+  monitorSection.append(petButton, monitorButton, monitorStatus);
   let monitorOwner, monitorActive = false, monitorBusy = false, monitorDisposed = false;
+  let desiredMonitor=false;
+  const capy=createCapy({make,container:pages.pet,desktop:!!updater?.monitor,sheet:capySheet,saved:()=>workspace?.savedLook(),
+    still:()=>reducedMotion.matches||appearance?.saved?.motion==='zen',
+    connect(value){desiredMonitor=value;updateMonitorControls();void reconcileMonitor();},
+    dashboard(edit){
+      if(trigger && mode!=='full')dismiss();
+      if(!trigger)toggle(sidebar.button);
+      if(edit){showSettings('pet');position();}
+    },
+  });
   const sampleMonitorRun = createRunTracker();
   function updateMonitorControls(text = '') {
-    monitorButton.textContent = monitorActive ? '关闭桌面悬浮窗' : '桌面悬浮窗';
-    monitorButton.setAttribute('aria-pressed', String(monitorActive));
+    const ordinary=monitorActive&&!capy.enabled;
+    monitorButton.textContent=ordinary?'关闭桌面悬浮窗':'桌面悬浮窗';
+    monitorButton.title=capy.enabled?'切换到普通悬浮窗':monitorButton.textContent;
+    monitorButton.setAttribute('aria-pressed',String(ordinary));
     monitorStatus.textContent = text;
     monitorStatus.hidden = !text;
   }
@@ -925,6 +997,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     if (!owner) return false;
     const headers = { 'X-T3ZH-Key': updater.token, 'X-T3ZH-Monitor': owner, 'X-T3ZH-Action': action };
     if (sample) {
+      if(capy.enabled)headers['X-T3ZH-Pet']=capy.packet();
       headers['X-T3ZH-Phase'] = sample.phase;
       headers['X-T3ZH-Elapsed'] = sample.elapsed == null ? '-' : String(Math.min(9999999, sample.elapsed));
       headers['X-T3ZH-Active'] = String(Math.min(99999, active));
@@ -936,15 +1009,23 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
         method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
         headers, signal: AbortSignal.timeout(action === 'open' ? 8000 : 3400), keepalive: action === 'close',
       });
+      const command=response.headers.get('X-T3ZH-Pet');
+      if(command&&response.ok&&!monitorDisposed)capy.command(command);
       return response.ok;
     } catch { return false; }
   }
-  monitorButton.onclick = async () => {
-    if (monitorBusy) return;
+  monitorButton.onclick = () => {
+    if(capy.enabled){capy.command('bar');return;}
+    desiredMonitor=!monitorActive;
+    void reconcileMonitor();
+  };
+  async function reconcileMonitor() {
+    if (monitorBusy || monitorDisposed || desiredMonitor===monitorActive) return;
     monitorBusy = monitorButton.disabled = true;
     if (monitorActive) {
       monitorActive = false;
       await monitorRequest('close');
+      capy.native(false);
       updateMonitorControls();
     } else {
       monitorOwner ??= crypto.randomUUID();
@@ -952,22 +1033,45 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       const opened = await monitorRequest('open');
       if (!monitorDisposed) {
         monitorActive = opened;
+        if(!opened){desiredMonitor=false;void monitorRequest('close');}
+        capy.native(opened);
         updateMonitorControls(opened ? '' : '桌面悬浮窗暂不可用，可继续使用应用内浮层。');
       }
     }
     monitorBusy = monitorButton.disabled = false;
     syncTimer();
+    void reconcileMonitor();
   };
-  function pushMonitor(sample, state) {
-    if (!monitorActive || monitorBusy) return;
+  function pushMonitor(sample, state, usage, composer, extra={}) {
     const count = state?.counts;
     const total = (count?.active ?? 0) + (count?.queued ?? 0) + (count?.approval ?? 0) + (count?.input ?? 0);
+    if(capy.enabled){
+      if(capy.wantsToday){
+        const now=new Date(), day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+        const env=insights.find(e=>e.id===composer?.environmentId);
+        if(env?.summary?.state==='ready'){
+          const entries=env.summary.rows.filter(r=>r.day===day);
+          const unique=new Set(entries.map(r=>JSON.stringify([r.provider,r.model])));
+          if(entries.length&&unique.size===entries.length&&entries.every(r=>r.validTokens!==false))
+            extra.today=entries.reduce((sum,r)=>sum+r.totalTokens,0);
+        }
+      }
+      const recent=composer?.activeThreadRuns?.find?.(r=>r.runId===sample.runId);
+      const start=Date.parse(recent?.startedAt),end=Date.parse(recent?.completedAt??recent?.endedAt);
+      if(Number.isFinite(start)&&end>=start)extra.duration=Math.floor((end-start)/1000);
+      if(recent)extra.recent=({completed:'已完成',failed:'失败',interrupted:'已停止',cancelled:'已取消',running:'运行中'})[recent.status];
+      capy.sample(sample,count?total:null,usage,extra);
+    }
+    if(!monitorActive||monitorBusy)return;
     monitorBusy = true;
     void monitorRequest('sample', sample, total).then(ok => {
       monitorBusy = false;
+      if (ok)void reconcileMonitor();
       if (!ok && !monitorDisposed) {
-        monitorActive = false;
-        updateMonitorControls('桌面悬浮窗已关闭或断开。');
+        desiredMonitor=monitorActive=false;
+        void monitorRequest('close');
+        capy.native(false);
+        updateMonitorControls(capy.enabled?'桌面连接已断开，已切换到应用内桌宠。重新启用桌宠可重试。':'桌面悬浮窗已关闭或断开。');
         syncTimer();
       }
     });
@@ -989,7 +1093,34 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       border: 1px solid var(--enhance-border-strong);
       box-shadow: var(--enhance-shadow,0 16px 44px #0003); }
     .panel[data-mode="quick"] :is(.appearance,.monitor-section) { display:none; }
-    .monitor-section { display: grid; gap: 3px; max-width: 100%; }
+    .monitor-section { display:flex; gap:3px; flex-wrap:wrap; justify-content:flex-end; margin-inline-start:auto; max-width:100%; }
+    .monitor-status { flex-basis:100%; }
+    .pet-entry svg { width:15px; height:15px; transform:rotate(-12deg); }
+    .pet-entry[aria-expanded=true] { background:var(--enhance-fill); border-color:var(--enhance-edge); }
+    .setting-label { font-size:11px; font-weight:600; color:var(--enhance-muted); margin:10px 4px 5px; }
+    .setting-label:first-child { margin-top:2px; }
+    .setting-fold { border-top:1px solid var(--enhance-edge); padding:2px 4px; }
+    .setting-fold summary,.pet-page summary { cursor:pointer; line-height:30px; font-size:12px; }
+    .setting-fold[open] summary { color:var(--enhance-accent); }
+    .theme-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(84px,1fr)); gap:6px; margin-bottom:8px; }
+    .theme-gallery .entry { display:flex; flex-direction:column; padding:4px; gap:4px; font-size:11px; }
+    .theme-gallery .entry[aria-pressed=true] { border-color:var(--enhance-accent); color:var(--enhance-accent); background:var(--enhance-fill); }
+    .theme-thumb { width:100%; aspect-ratio:1.85; border-radius:5px; display:grid; place-items:center; font-size:20px;
+      background:var(--enhance-fill) center/cover; color:var(--enhance-accent); }
+    .orbit-thumb { background:radial-gradient(circle at 68% 35%,#e5dbff,#827ae8 10%,#443c95 21%,transparent 22%),linear-gradient(140deg,#10132b,#5356aa); }
+    .custom-theme { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin-bottom:8px; }
+    .custom-theme > input,.theme-gallery + select { min-width:0; box-sizing:border-box; width:100%; padding:7px;
+      background:var(--enhance-bg); color:inherit; border:1px solid var(--enhance-edge); border-radius:7px; }
+    .custom-theme > input,.custom-theme [role=status] { grid-column:1/-1; }
+    .custom-theme .choices { margin:0; flex-wrap:wrap; }
+    .custom-theme [role=status]:empty { display:none; }
+    .pet-head strong { min-width:0; overflow-wrap:anywhere; }
+    .pet-head button { flex:none; }
+    .pet-head { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px; }
+    .pet-head .entry { border:1px solid var(--enhance-edge); color:var(--enhance-accent); background:var(--enhance-fill); }
+    .pet-head .entry[aria-pressed=false],.appearance-actions .entry:last-child { background:var(--enhance-fill); color:var(--enhance-accent); border-color:var(--enhance-accent); font-weight:600; }
+    .pet-page input,.pet-page select { max-width:100%; min-width:0; padding:5px; border:1px solid var(--enhance-edge); border-radius:7px; color:inherit; background:var(--enhance-bg); }
+    .pet-page details { border-top:1px solid var(--enhance-edge); margin-top:6px; }
     .monitor-button { color: var(--enhance-accent); font-size: 11px; }
     .appearance { color: var(--enhance-accent); padding: 3px 6px; }
     .rehearsal { margin: 6px 0 10px; border-block: 1px solid var(--enhance-edge);
@@ -1024,7 +1155,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       color: var(--enhance-accent); background: var(--enhance-fill); border-color: var(--enhance-edge); }
     .choices [aria-pressed="true"] { box-shadow: inset 0 -2px var(--enhance-accent); }
     .swatch { width: 10px; height: 10px; border-radius: 50%; }
-    .appearance-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+    .appearance-actions { position:sticky; bottom:-8px; z-index:1; padding:6px 0; border-top:1px solid var(--enhance-edge); background:var(--enhance-bg); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
       font-size: 11px; color: var(--enhance-muted); }
     .appearance-actions [role="status"] { margin-inline-end: auto; }
     .appearance-slider { display: grid; grid-template-columns: 6em minmax(0,1fr) 3em; align-items: center;
@@ -1485,7 +1616,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       header { padding: 9px 10px; gap: 4px; flex-wrap: nowrap; }
       .heading-title { min-width: 0; gap: 5px; }
       .heading-title strong { font-size: 13px; overflow-wrap: anywhere; }
-      .heading-actions { gap: 4px; }
+      .heading-actions { gap: 3px; }
+      .heading-actions .appearance { padding-inline:4px; font-size:12px; }
+      .monitor-button { padding-inline:4px; }
+      .heading-title .brand-icon { display:none; }
       .language { padding-inline: 6px; }
       .views { margin: 0 8px 7px; gap: 0; }
       .views .entry { padding-inline: 2px; font-size: 11.5px; }
@@ -1537,6 +1671,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       .legend-item { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 6px; }
       .legend-val { text-align: end; }
       .empty-state { padding: 14px 8px; }
+    }
+    @container dashboard (max-width: 300px) {
+      header { flex-wrap:wrap; }
+      .heading-actions { margin-inline-start:auto; }
     }
     @container dashboard (max-width: 265px) {
       .usage-summary, .insights-grid, .shortcut-bar { grid-template-columns: 1fr; }
@@ -1652,9 +1790,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     if (event.key === 'Escape' && trigger && (!docked || event.composedPath().includes(panelHost))) {
       event.stopPropagation();
       if (!settings.hidden) {
+        const opener=triggers[activePage];
         showSettings(false);
         position();
-        appearanceButton.focus();
+        opener?.focus();
         return;
       }
       dismiss(!preview);
@@ -2412,7 +2551,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     try { activity = readActivity?.(menu, Boolean(trigger) && view === 'activity' && showGalaxy) ?? null; }
     catch { activity = null; }
     tasks = taskBoard?.setEnvironments(trigger && view === 'tasks' ? activity?.environments ?? [] : []) ?? [];
-    insights = insightsBoard?.setEnvironments(trigger && view === 'insights' ? activity?.environments ?? [] : [], insightsDays) ?? [];
+    insights = insightsBoard?.setEnvironments((trigger && view === 'insights') || capy.wantsToday ? activity?.environments ?? [] : [], trigger && view === 'insights' ? insightsDays : 7) ?? [];
     const pending = activity ? activity.counts.approval + activity.counts.input : 0;
     const running = activity ? activity.counts.active + activity.counts.queued : 0;
     const nextSidebarKey = pending + ':' + running;
@@ -2435,18 +2574,20 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     if (trigger && !docked && !trigger.getRootNode().host?.isConnected) dismiss();
     official.hidden = (mode === 'quick' && view === 'overview') || !officialUsage();
     if (translation) language.setAttribute('aria-pressed', String(translation.enabled()));
-    let composer, timeline;
+    let composer, timeline, monitorMeta;
     try {
-      data = current ? readUsage(current, Boolean(trigger) && view === 'history', (props, rows) => {
+      data = current ? readUsage(current, Boolean(trigger) && view === 'history', (props, rows, meta) => {
+        monitorMeta=meta;
         composer = props;
         timeline = rows;
-      }) : null;
+      },capy.wantsTokens) : null;
     } catch { data = null; }
+    workspace?.update(current, composer);
     const previousRun = run;
     const before = previousRun.key;
     run = trackRun(composer, timeline, activity);
     ambient?.state(before === run.key && ['active','thinking','output','command','agents'].includes(run.phase));
-    if (monitorActive) pushMonitor(sampleMonitorRun(composer, timeline, activity), activity);
+    if (monitorActive||capy.enabled) pushMonitor(sampleMonitorRun(composer, timeline, activity), activity,data,composer,monitorMeta);
     if (run.phase === 'completed' && (previousRun.phase !== 'completed' ||
         previousRun.key !== run.key || previousRun.runId !== run.runId)) {
       completionSound(run.key, run.runId);
@@ -2521,6 +2662,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     inline.host.toggleAttribute('data-paused', document.hidden);
     panelHost.toggleAttribute('data-suspended', document.hidden);
     ambient?.visibility();
+    workspace?.visibility();
     if (document.hidden) {
       rehearsal?.pause();
       galaxy?.pause();
@@ -2541,20 +2683,22 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   checkVersion();
   const updateTimer = setInterval(checkVersion, 6 * 60 * 60 * 1000);
   window.addEventListener('pagehide', closeDesktopMonitor);
-  const resumeDesktopMonitor = () => { monitorDisposed = false; updateMonitorControls(); syncTimer(); };
+  const resumeDesktopMonitor = () => { monitorDisposed = false; if(capy.enabled)capy.start(); updateMonitorControls(); syncTimer(); };
   window.addEventListener('pageshow', resumeDesktopMonitor);
   function poll() {
     if (!document.hidden) { update(); return; }
     if (!monitorActive || monitorBusy) return;
-    let composer, timeline, snapshot;
+    let composer, timeline, snapshot, monitorMeta, usage=null;
     try {
-      if (activeForm?.isConnected) readUsage(activeForm, false, (props, items) => {
+      if (activeForm?.isConnected) usage=readUsage(activeForm, false, (props, items, meta) => {
+        monitorMeta=meta;
         composer = props;
         timeline = items;
-      });
+      },capy.wantsTokens);
       snapshot = readActivity?.(sidebar.host.parentElement);
     } catch { /* A hidden or suspended host may have no current state. */ }
-    pushMonitor(sampleMonitorRun(composer, timeline, snapshot), snapshot);
+    insights=insightsBoard?.setEnvironments(capy.wantsToday?snapshot?.environments??[]:[],7)??[];
+    pushMonitor(sampleMonitorRun(composer, timeline, snapshot), snapshot, usage,composer,monitorMeta);
   }
   let timer, disposed = false;
   function syncTimer() {
@@ -2567,8 +2711,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     else if (!needed && timer) { clearInterval(timer); timer = undefined; }
   }
   syncTimer();
+  capy.start();
   return () => {
     disposed = true;
+    capy.dispose();
     clearTimeout(closeTimer);
     clearInterval(updateTimer);
     request?.abort();
@@ -2576,6 +2722,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     clearTimeout(hoverTimer);
     if (timer) { clearInterval(timer); timer = undefined; }
     ambient?.dispose();
+    workspace?.dispose();
     closeDesktopMonitor();
     window.removeEventListener('pagehide', closeDesktopMonitor);
     window.removeEventListener('pageshow', resumeDesktopMonitor);
