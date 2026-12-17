@@ -1,6 +1,6 @@
 # D 阶段 · 输入框灵动岛与能量核心
 
-[状态切换回放](motion.webp) · [悬停预览](preview.png) · [窄窗折叠](narrow.png) · [总计划](../../spce.md)
+[状态切换回放](motion.webp) · [悬停预览](preview.png) · [窄窗折叠](narrow.png) · [总计划](../../v0.2.0/spce.md)
 
 ![能量核心与状态胶囊的实际渲染](states.png)
 

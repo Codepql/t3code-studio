@@ -1,6 +1,6 @@
 # Aurora · 首轮视觉评审
 
-[打开本地原型](index.html) · [播放操作回放](demo.webp) · [返回开发计划](../spce.md)
+[打开本地原型](index.html) · [播放操作回放](demo.webp) · [返回开发计划](../v0.2.0/spce.md)
 
 直接用 Chrome 或 Edge 打开 index.html，保留同目录的 style.css 与 app.js。无需启动服务器。原型使用模拟数据，输入框仅在本页替换示例提问。顶部工具条仅供评审。
 
