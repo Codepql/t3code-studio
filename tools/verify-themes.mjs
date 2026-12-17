@@ -14,6 +14,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.route(/^https?:/, route => route.abort());
   await page.goto(new URL('../docs/plan/aurora/index.html', import.meta.url).href);
+  await page.setContent((await page.content()).replace('<script src="app.js"></script>', ''));
   await page.evaluate(() => {
     document.querySelectorAll('#panel,#island,.open,#reply').forEach(el => el.remove());
     document.querySelector('header').textContent = 'T3 Code   /   外观验证 · 模拟数据';
@@ -35,15 +36,17 @@ try {
     el.dataset.messageId = 'msg';
     const row = {
       kind: 'message', showAssistantMeta: true,
-      message: { id: 'msg', role: 'assistant', streaming: false },
+      message: { id: 'msg', role: 'assistant', streaming: false, threadId:'one', runId:'run' },
       projectedItem: {
-        item: { type: 'assistant_message', messageId: 'msg', providerTurnId: 'turn' },
+        item: { type: 'assistant_message', messageId: 'msg', providerTurnId: 'turn',threadId:'one', runId:'run' },
         providerTurn: { id: 'turn', status: 'completed', turnTokenUsage: {
           usageScope: 'main_agent', usageStatus: 'complete', inputTokens: 2816, outputTokens: 624, cachedInputTokens: 2602,
         } },
       },
     };
-    el.__reactFiber$fixture = { return: { memoizedProps: { row } } };
+    const work = {projectedItem:{item:{id:'edit',threadId:'one',runId:'run',providerTurnId:'turn',
+      type:'file_change',status:'completed',fileName:'private.txt',additions:15,deletions:0}}};
+    el.__reactFiber$fixture = { return: { memoizedProps: { row }, return:{memoizedProps:{data:[row,work]}} } };
   });
   // Supply the custom desktop URL only inside the expression's lexical scope.
   const expression = buildEnhanceExpression(null, {});
@@ -56,6 +59,17 @@ try {
   assert.ok(await mount());
   assert.ok(await mount());
   assert.equal(await page.locator('#t3code-enhance-appearance').count(), 1);
+  const report = page.locator('[data-t3code-enhance-report]');
+  await report.locator('summary').click();
+  await report.getByText('预览脱敏 PNG').click();
+  const poster = page.locator('dialog[data-t3code-poster] img');
+  await poster.evaluate(img => img.decode());
+  assert.equal(await poster.evaluate(img => img.naturalWidth),1440);
+  assert.match(await poster.getAttribute('alt'),/累计增删行 \+15 \/ −0/);
+  assert.doesNotMatch(await poster.getAttribute('alt'),/private\.txt/);
+  await page.keyboard.press('Escape');
+  await poster.waitFor({state:'detached'});
+  await report.locator('summary').click();
   await page.click('.sidebar');
   await page.click('.appearance');
   const output = 'docs/plan/aurora/themes';
@@ -89,10 +103,12 @@ try {
   assert.equal(await css('.panel', 'color-scheme'), 'light');
   await page.evaluate(() => document.documentElement.className = 'dark');
   assert.equal(await css('.panel', 'color-scheme'), 'dark');
-  await page.setViewportSize({ width: 360, height: 700 });
+  await page.setViewportSize({ width: 344, height: 700 });
   // The full view stays open when the sidebar disappears.
   await page.waitForSelector('.sidebar', { state: 'hidden' });
   assert.ok(await page.isVisible('.appearance-settings'));
+  await page.locator('.rehearsal summary').click();
+  await page.locator('.reel').waitFor();
   assert.ok(await page.locator('.appearance-settings').evaluate(el => el.scrollWidth <= el.clientWidth));
   await page.keyboard.press('Escape');
   assert.equal(await page.isVisible('.appearance-settings'), false);
@@ -101,7 +117,7 @@ try {
   assert.equal(await page.isVisible('.appearance'), false);
   await dispose();
   assert.deepEqual(errors, []);
-  console.log('Verified four themes, both modes, host isolation, persistence, reset and cleanup.');
+  console.log('Verified ' + Object.keys(themes).length + ' themes, both modes, host isolation, persistence, reset and cleanup.');
 } finally {
   await browser.close();
 }

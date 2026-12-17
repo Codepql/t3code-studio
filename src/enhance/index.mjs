@@ -17,7 +17,7 @@ import { createRunTracker } from './session-run.mjs';
 import { createAppearance, normalizeAppearance } from './preferences/appearance.mjs';
 import { readSessionUsage } from './session-data.mjs';
 import { mountSessionDashboard } from './session-view.mjs';
-import { readCompletedTurn, readReplyUsage, readTurnHistory } from './turn-data.mjs';
+import { indexTurnWork, readCompletedTurn, readReplyUsage, readTurnHistory } from './turn-data.mjs';
 import { mountReplyUsage } from './turn-view.mjs';
 import { readAgentActivity } from './agent-data.mjs';
 import { createTaskBoard, readTaskRows } from './task-data.mjs';
@@ -113,12 +113,15 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
     const insightsBoard = assets ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
     const appearance = (${createAppearance})(${JSON.stringify(themes)}, (${normalizeAppearance}), (${themeCSS}));
     const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)}, appearance);
-    const disposeReplies = (${mountReplyUsage})(element => (${readReplyUsage})(element, row => {
+    const disposeReplies = (${mountReplyUsage})((element, cache) => (${readReplyUsage})(element, row => {
       const usage = (${readCompletedTurn})(row);
       if (!usage) return null;
       const turn = row.projectedItem.providerTurn;
       const startedAt = Date.parse(turn.startedAt), completedAt = Date.parse(turn.completedAt);
       return { ...usage, duration: Number.isFinite(startedAt) && completedAt >= startedAt ? completedAt - startedAt : null };
+    }, (rows, row) => {
+      if (!cache.has(rows)) cache.set(rows, (${indexTurnWork})(rows));
+      return cache.get(rows).get(row);
     }), usage => createTurnReport(usage, showReportPoster,
       appearance.value.motion !== 'zen' && appearance.value.effects?.celebration !== false));
     return () => { disposeReplies(); disposeDashboard(); appearance.dispose(); };

@@ -98,9 +98,12 @@ try {
   const page = await browser.newPage({ viewport: { width: 1366, height: 930 } });
   page.setDefaultTimeout(3500);
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  page.on('pageerror', error => errors.push(error.stack ?? error.message));
   await page.route(/^https?:/, route => route.abort());
   await page.goto(new URL('../docs/plan/aurora/index.html', import.meta.url).href);
+  // Reload only the fixture markup. The prototype installs its own global Esc
+  // handler, which references controls removed below.
+  await page.setContent((await page.content()).replace('<script src="app.js"></script>', ''));
   await page.evaluate(() => {
     document.querySelectorAll('#panel,#island,.open,#reply').forEach(el => el.remove());
     document.querySelector('header').textContent = 'T3 Code   /   集中验收 · 模拟数据';
@@ -196,6 +199,21 @@ try {
   assert.equal(await page.isVisible('.appearance-settings'), false);
   assert.ok(await active('.appearance'));
   await page.click('.appearance');
+  const sample = page.locator('.rehearsal');
+  await sample.locator('summary').click();
+  await sample.getByText('播放演示',{exact:true}).click();
+  await sample.getByText('暂停演示',{exact:true}).click();
+  assert.equal(await sample.locator('.usage-strip').getAttribute('data-phase'),'idle');
+  await sample.getByText('继续演示',{exact:true}).click();
+  await sample.locator('[data-phase="thinking"]').waitFor({timeout:4000});
+  await sample.getByRole('button',{name:'协作',exact:true}).click();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await sample.locator('.usage-strip').getAttribute('data-phase'),'completed');
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  await sample.locator('.reel button').waitFor({state:'hidden'});
+  await page.emulateMedia({ reducedMotion:'no-preference' });
+  await sample.locator('summary').click();
+  await sample.locator('.reel').waitFor({state:'detached'});
   await page.getByRole('button', { name: '白瓷', exact: true }).click();
   await page.getByRole('button', { name: '保存外观', exact: true }).click();
   await page.waitForTimeout(50);
@@ -256,6 +274,13 @@ try {
   await page.getByRole('button', { name: '星系', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#t3code-enhance-dashboard-panel')?.shadowRoot?.querySelectorAll('.galaxy-node').length === 10);
   const viewport = page.locator('.galaxy-map');
+  const jump = page.locator('.galaxy-jump');
+  await jump.selectOption(JSON.stringify(['local','node-0']));
+  assert.equal(await viewport.locator('[data-neighbor]').count(),1);
+  assert.equal(await viewport.locator('.galaxy-edge[data-connected]').count(),1);
+  assert.equal(await viewport.locator('.galaxy-node[aria-pressed="true"]').count(),1);
+  await page.getByRole('button',{name:'返回全图'}).click();
+  assert.equal(await viewport.locator('[data-neighbor],[data-dim]').count(),0);
   const boxBefore = await viewport.getAttribute('viewBox');
   await viewport.focus();
   await page.keyboard.press('ArrowRight');
@@ -286,6 +311,25 @@ try {
   await page.keyboard.press('ArrowDown');
   assert.match(await page.locator('.heat-detail').innerText(), /2026-11-09/);
   const recap = page.locator('.usage-recap');
+  const launch = recap.getByRole('button',{name:'沉浸回顾'});
+  await launch.click();
+  const immersive = page.locator('.recap-dialog');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await immersive.locator('.recap-calendar').waitFor({timeout:2500});
+  await immersive.getByRole('button',{name:'预览脱敏海报'}).click();
+  const poster = page.locator('dialog[data-t3code-poster]');
+  const original = await poster.locator('img').getAttribute('src');
+  await poster.locator('select').selectOption('contrast');
+  assert.ok(original !== await poster.locator('img').getAttribute('src'));
+  await poster.locator('img').evaluate(img => img.decode());
+  assert.equal(await poster.locator('img').evaluate(img => img.naturalHeight),1440);
+  await page.keyboard.press('Escape');
+  await poster.waitFor({state:'detached'});
+  assert.ok(await immersive.isVisible());
+  await page.keyboard.press('Escape');
+  await immersive.waitFor({state:'detached'});
+  assert.ok(await active('[data-focus-key="recap-open"]'));
   const firstSlide = await page.locator('.recap-reading strong').innerText();
   await recap.getByRole('button', { name: '下一页', exact: true }).click();
   assert.notEqual(await page.locator('.recap-reading strong').innerText(), firstSlide);

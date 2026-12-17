@@ -44,8 +44,10 @@ export async function serveUpdates(config) {
       try { mkdirSync(data, { recursive: true }); }
       catch { return res.writeHead(503).end(); }
       const powershell = process.env.SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+      // Pass only the bundled script as one Unicode argument. Base64 on the command
+      // line would exceed CreateProcess's 32,767-character limit as the UI grows.
       const child = spawn(powershell, ['-NoLogo','-NoProfile','-NonInteractive','-STA','-WindowStyle','Hidden',
-        '-EncodedCommand',config.monitorScript], {
+        '-Command',Buffer.from(config.monitorScript,'base64').toString('utf16le')], {
         windowsHide: true, stdio: ['pipe','pipe','ignore'],
         env: { ...process.env, T3ZH_MONITOR_DATA: data, T3ZH_MONITOR_PARENT: String(process.ppid) },
       });
@@ -81,6 +83,10 @@ export async function serveUpdates(config) {
     const phase = req.headers['x-t3zh-phase'];
     const active = req.headers['x-t3zh-active'];
     const elapsed = req.headers['x-t3zh-elapsed'];
+    const style = req.headers['x-t3zh-style'];
+    if (style !== undefined && !/^(?:#[\da-fA-F]{6}\|){5}(zen|pro|ultra)\|(wave|bars|pulse)$/.test(style)) {
+      return res.writeHead(400).end();
+    }
     if (!phases.has(phase) || !/^\d{1,5}$/.test(active) || !/^(?:-|\d{1,7})$/.test(elapsed)) {
       return res.writeHead(400).end();
     }
@@ -90,7 +96,7 @@ export async function serveUpdates(config) {
     entry.lease.unref();
     if (entry.writable) {
       entry.writable = entry.child.stdin.write(JSON.stringify({
-        phase, active: Number(active), elapsed: elapsed === '-' ? null : Number(elapsed),
+        phase, active: Number(active), elapsed: elapsed === '-' ? null : Number(elapsed), style,
       }) + '\n');
       if (!entry.writable) entry.child.stdin.once('drain', () => { entry.writable = true; });
     }
@@ -105,7 +111,7 @@ export async function serveUpdates(config) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'POST');
     res.setHeader('Access-Control-Allow-Headers',
-      'X-T3ZH-Key, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed');
+      'X-T3ZH-Key, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed, X-T3ZH-Style');
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     if (req.url === '/monitor') {
       if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token || busy) return res.writeHead(403).end();

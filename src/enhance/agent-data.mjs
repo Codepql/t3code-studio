@@ -75,7 +75,8 @@ export function readAgentActivity(sidebar, includeTopology = false) {
           graph.set(parentId, {
             id: parent.id, environmentId: parent.environmentId, environment: row.environment,
             projectId: parent.projectId, project: metadata?.[26].get(projectKey) ?? metadata?.[25].get(projectKey)?.title ?? row.project,
-            title: parent.title || '未命名会话', status: 'linked',
+            title: parent.title || '未命名会话',
+            status: parent.latestRun?.status === 'failed' ? 'failed' : 'linked',
           });
         }
       }

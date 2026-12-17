@@ -12,6 +12,7 @@
 | 本地壁纸 | IndexedDB 数据库 `t3code-enhance-wallpaper`，图片在本机缩放后以 WebP 保存 | 否 |
 | 安装状态与原始备份 | CLI 数据目录（默认 `~/.t3/localization/zh-CN`），含 `state.json` 与 `backups/<sha256>.server.asar` | 否 |
 | 桌面悬浮窗位置与透明度 | 数据目录下 `monitor-position.json` | 否 |
+| 仪表盘波形样式 | 本地存储 `t3code-enhance:signal-mode` | 否 |
 | 导出文件（主题 JSON、战报 / 回顾 PNG） | 仅保存到用户通过文件选择器或浏览器下载指定的位置 | 仅用户主动分享时离开本机 |
 
 星空驾驶舱的用量、历史、Agent、任务与洞察数据来自 T3 Code 本地只读状态，插件本身不建立远程数据库，也不收集遥测。
@@ -34,6 +35,7 @@
 - 运行阶段（`idle`、`active`、`thinking`、`output`、`command`、`agents`、`approval`、`input`、`queued`、`completed`、`failed`、`stopped`）
 - 已运行耗时
 - 活动会话数量
+- 开发版还同步主题的背景、正文、次要文字、强调色和缓存色，以及动效档位和波形类型。仅接受六位十六进制颜色与预设选项，不传壁纸或文件路径。
 
 不发送项目名、会话标题、对话内容或逐 Agent 用量。缺少可信实时输出计数时，悬浮窗和面板只显示「活动动画 / 生成速率暂无数据」，不会伪造速率。
 

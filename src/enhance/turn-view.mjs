@@ -62,12 +62,14 @@ export function mountReplyUsage(readReplyUsage, makeReport) {
     return item;
   }
 
+  // React replaces the timeline array on projection changes. Do not keep old rows alive.
+  const workCache = new WeakMap();
   function update() {
     const displayed = new Map();
     for (const row of document.querySelectorAll(selector)) {
       if (!row.getClientRects().length || row.closest('[inert],[aria-hidden="true"]')) continue;
       let usage;
-      try { usage = readReplyUsage(row); } catch { continue; }
+      try { usage = readReplyUsage(row,workCache); } catch { continue; }
       if (usage) displayed.set(usage.turnId, { row, usage });
     }
     const activeRows = new Set();
@@ -75,7 +77,7 @@ export function mountReplyUsage(readReplyUsage, makeReport) {
       activeRows.add(row);
       const hitRate = usage.input > 0 && usage.cached !== null && usage.cached <= usage.input
         ? usage.cached / usage.input : null;
-      const key = JSON.stringify([usage.turnId, usage.input, usage.cached, usage.output, usage.partial, usage.duration]);
+      const key = JSON.stringify([usage.turnId, usage.input, usage.cached, usage.output, usage.partial, usage.duration, usage.work]);
       let badge = row.querySelector(':scope > [' + label + ']');
       if (!badge) {
         badge = document.createElement('div');

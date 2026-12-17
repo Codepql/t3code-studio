@@ -1,6 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readReplyUsage, readTurnHistory } from '../src/enhance/turn-data.mjs';
+import { indexTurnWork, readReplyUsage, readTurnHistory } from '../src/enhance/turn-data.mjs';
+
+function workFixture() {
+  const { row, element } = fixture();
+  const scope = { threadId:'thread', runId:'run', providerTurnId:'turn-1' };
+  Object.assign(row.message,scope);
+  Object.assign(row.projectedItem.item,scope);
+  const entry = (overrides = {}) => ({ projectedItem: { item: {
+    ...scope, id:'a', type:'file_change', status:'completed', fileName:'private.txt',
+    additions:4, deletions:0, ...overrides,
+  } } });
+  return { row, element, entry };
+}
+
+test('counts grouped and expanded work once and exports only same-turn numeric totals', () => {
+  const { row, element, entry } = workFixture();
+  const groupedEntries = [
+    entry(), entry({id:'b', changes:[{path:'private.txt'},{path:'other.txt'}]}),
+    entry({id:'c',type:'subagent',subagentId:'agent'}),
+    entry({id:'d',type:'subagent',subagentId:'agent'}),
+  ];
+  const data = [row, {groupedEntries}, {entry:entry()}, ...groupedEntries];
+  element.__reactFiber$test.return.return = {memoizedProps:{data}};
+  const usage = readReplyUsage(element,undefined,(rows,message) => indexTurnWork(rows).get(message));
+  assert.deepEqual(usage.work,{files:2,agents:1,added:8,removed:0});
+  assert.equal(indexTurnWork(data).has({...row}),false);
+});
+
+test('rejects foreign, inherited, failed, incomplete and unscoped operations', () => {
+  const {row,entry} = workFixture();
+  const inherited = entry();
+  inherited.projectedItem.visibility = 'inherited';
+  const foreign = entry();
+  foreign.projectedItem.providerTurn = {id:'other'};
+  const data = [row, inherited, foreign, entry({runId:'other'}),entry({threadId:'other'}),
+    entry({providerTurnId:'other'}),entry({providerTurnId:null}),entry({status:'failed'}),entry({status:'running'})];
+  assert.equal(indexTurnWork(data).has(row),false);
+});
+
+test('keeps distinct file count but omits line totals when a component is unknown', () => {
+  const {row,entry} = workFixture();
+  const data = [row,entry(),entry({id:'b',deletions:undefined})];
+  assert.deepEqual(indexTurnWork(data).get(row),{files:1});
+});
 
 function fixture() {
   const message = { id: 'message-1', role: 'assistant', streaming: false };

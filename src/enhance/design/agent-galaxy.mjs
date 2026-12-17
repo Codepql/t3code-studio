@@ -11,9 +11,17 @@ export function createAgentGalaxy(make, states, canAnimate) {
   const card = make('section', '', 'bento-card galaxy');
   const toolbar = make('div', '', 'galaxy-toolbar');
   const viewport = svg('svg', { class: 'galaxy-map', role: 'group', tabindex: 0,
-    'aria-label': '智能体拓扑。用方向键平移，使用加减按钮缩放。' });
+    'aria-label': '智能体拓扑。方向键平移，加减按钮缩放，选中节点后按回车聚焦，Home 返回全图。' });
   const world = svg('g');
   viewport.append(world);
+  const captions = svg('g', { class:'galaxy-captions', 'aria-hidden':'true' });
+  const jump = make('select', '', 'galaxy-jump');
+  jump.setAttribute('aria-label','定位星系节点');
+  jump.dataset.focusKey = 'galaxy-jump';
+  const status = row => row.status === 'failed' ? '最近运行失败' : states[row.status]?.label ?? '关联会话';
+  const urgent = row => ['approval','failed','input'].includes(row.status);
+  const nodes = new Map(), edges = new Map();
+  let lineage = new Map(), projectLabels = [];
   const detail = make('div', '', 'galaxy-detail');
   detail.setAttribute('aria-live', 'polite');
   const note = make('p', '按项目分组。连线表示宿主已确认的子智能体关系。', 'footnote');
@@ -25,6 +33,7 @@ export function createAgentGalaxy(make, states, canAnimate) {
     const node = make('button', text, 'entry');
     node.type = 'button';
     node.setAttribute('aria-label', label);
+    node.dataset.focusKey = 'galaxy-control-' + label;
     node.onclick = onClick;
     toolbar.append(node);
     return node;
@@ -41,7 +50,14 @@ export function createAgentGalaxy(make, states, canAnimate) {
   }
   button('−', '缩小拓扑', () => zoom(scale / 1.25));
   button('+', '放大拓扑', () => zoom(scale * 1.25));
-  button('重置', '重置拓扑视角', () => { x = y = 0; scale = 1; camera(); });
+  function overview() {
+    x = y = 0;
+    scale = 1;
+    select(null);
+    camera();
+  }
+  button('返回全图', '返回全图', overview);
+  jump.onchange = () => jump.value ? select(jump.value, true) : overview();
   const full = button('全屏观赏', '全屏观赏', () => {
     const on = card.toggleAttribute('data-expanded');
     if (on) expandedHost = card.getRootNode().host;
@@ -51,7 +67,7 @@ export function createAgentGalaxy(make, states, canAnimate) {
     full.setAttribute('aria-pressed', String(on));
     full.setAttribute('aria-label', full.textContent);
   });
-  card.append(toolbar, viewport, note, detail);
+  card.append(toolbar, jump, viewport, note, detail);
   function closeExpanded(restoreFocus = true) {
     if (!card.hasAttribute('data-expanded')) return false;
     full.click();
@@ -72,6 +88,7 @@ export function createAgentGalaxy(make, states, canAnimate) {
   };
   viewport.onlostpointercapture = () => { drag = undefined; };
   viewport.onkeydown = event => {
+    if (event.key === 'Home') { event.preventDefault(); overview(); return; }
     if (event.target !== viewport) return;
     const offset = { ArrowLeft:[-40,0], ArrowRight:[40,0], ArrowUp:[0,-40], ArrowDown:[0,40] }[event.key];
     if (!offset) return;
@@ -81,18 +98,84 @@ export function createAgentGalaxy(make, states, canAnimate) {
     camera();
   };
 
-  function select(id) {
-    selected = id;
-    for (const node of world.querySelectorAll('.galaxy-node')) {
-      node.setAttribute('aria-pressed', String(node.dataset.key === id));
+  // Place high-priority labels first. Reserve the node hit areas and the project headings.
+  function arrangeLabels(neighbors) {
+    captions.replaceChildren();
+    const reserved = projectLabels.map(({y}) => [0,y-14,sceneWidth,y+4]);
+    const ordered = [];
+    for (const [id, point] of track) {
+      const r = point.depth ? 12 : 18;
+      reserved.push([point.x-r,point.y-r,point.x+r,point.y+r]);
+      const row = rowsByKey.get(id);
+      const rank = id === selected ? 0 : urgent(row) ? 1 : neighbors.has(id) ? 2 : point.depth ? 4 : 3;
+      if (rank < 3 || (!selected && (track.size <= 12 || (!point.depth && track.size <= 28)))) {
+        ordered.push({id,point,row,r,rank});
+      }
     }
+    ordered.sort((a,b) => a.rank-b.rank || compare(a.id,b.id));
+    for (const {id,point,row,r,rank} of ordered) {
+      const text = svg('text', { class:'galaxy-label', 'text-anchor':'middle', 'data-rank':rank });
+      const title = Array.from(row.title);
+      const prefix = rank === 1 ? status(row) + ' · ' : '';
+      const limit = rank === 0 ? 20 : rank === 1 ? 7 : 10;
+      text.textContent = prefix + title.slice(0,limit).join('') + (title.length > limit ? '…' : '');
+      const half = Array.from(text.textContent).length * 7 + 5;
+      const {x:cx,y:cy} = point;
+      const candidates = [[cx,cy+r+12],[cx,cy-r-12],[cx+r+half+4,cy],[cx-r-half-4,cy]];
+      let placed = false;
+      for (const [left,y] of candidates) {
+        const x = Math.max(half+3, Math.min(sceneWidth-half-3,left));
+        if (y < 10 || y > sceneHeight-10 || reserved.some(([l,t,r,b]) =>
+          x+half > l && x-half < r && y+10 > t && y-10 < b)) continue;
+        reserved.push([x-half,y-10,x+half,y+10]);
+        text.setAttribute('x',x);
+        text.setAttribute('y',y+5);
+        captions.append(text);
+        placed = true;
+        break;
+      }
+      if (!placed && id === selected) note.textContent = '当前聚焦 · ' + row.title;
+    }
+  }
+
+  function select(id, center = false) {
+    selected = id;
+    jump.value = id ?? '';
+    const neighbors = new Set();
+    let childCount = 0;
+    for (const [child,parent] of lineage) {
+      const connected = id === child || id === parent;
+      if (connected) neighbors.add(id === child ? parent : child);
+      if (id === parent) childCount++;
+      for (const edge of edges.get(child)) {
+        edge.toggleAttribute('data-connected',connected);
+        edge.toggleAttribute('data-dim',Boolean(id) && !connected);
+      }
+    }
+    for (const [key,node] of nodes) {
+      node.setAttribute('aria-pressed', String(key === id));
+      node.toggleAttribute('data-neighbor',neighbors.has(key));
+      node.toggleAttribute('data-dim',Boolean(id) && id !== key && !neighbors.has(key) && !urgent(rowsByKey.get(key)));
+    }
+    note.textContent = id ? '仅高亮已确认的直属父子关系。' : '按项目分组。选择节点聚焦，按 Home 返回全图。';
+    arrangeLabels(neighbors);
     const row = rowsByKey.get(id);
     if (!row) {
       detail.replaceChildren(make('p', '选择节点查看会话详情。'));
       return;
     }
+    if (center) {
+      const point = track.get(id);
+      scale = Math.max(scale, Math.min(3.5, Math.max(1.5,sceneHeight / 360)));
+      x = point.x - sceneWidth / (2 * scale);
+      y = point.y - sceneHeight / (2 * scale);
+      camera();
+    }
     detail.replaceChildren(make('strong', row.title), make('p', [row.project, row.environment,
-      states[row.status]?.label ?? '关联会话'].join(' · ')));
+      status(row)].join(' · ')));
+    const parent = rowsByKey.get(lineage.get(id));
+    detail.append(make('p', [parent && '父会话 · ' + parent.title, childCount && '直属子节点 ' + childCount]
+      .filter(Boolean).join(' / ') || '暂无已确认的父子关系'));
     if (Number.isFinite(row.startedAt)) {
       detail.append(make('p', '开始于 ' + new Date(row.startedAt).toLocaleString('zh-CN')));
     }
@@ -113,14 +196,18 @@ export function createAgentGalaxy(make, states, canAnimate) {
       if (parent !== id && rowsByKey.has(parent)) parents.set(id, parent);
     }
     // Malformed cycles have no root. Remove their links and render the nodes separately.
+    const checked = new Set();
     for (const [id] of parents) {
-      const visited = new Set([id]);
-      let current = parents.get(id);
-      while (current && !visited.has(current)) {
-        visited.add(current);
+      const path = new Map();
+      let current = id;
+      while (current && !checked.has(current) && !path.has(current)) {
+        path.set(current, path.size);
         current = parents.get(current);
       }
-      if (current) parents.delete(id);
+      for (const [node,index] of path) {
+        if (path.has(current) && index >= path.get(current)) parents.delete(node);
+        checked.add(node);
+      }
     }
     for (const [id, parent] of parents) {
       if (!children.has(parent)) children.set(parent, []);
@@ -211,6 +298,12 @@ export function createAgentGalaxy(make, states, canAnimate) {
       detail.replaceChildren();
       rowsByKey.clear();
       track.clear();
+      nodes.clear();
+      edges.clear();
+      lineage.clear();
+      projectLabels = [];
+      jump.replaceChildren();
+      captions.replaceChildren();
       lastFrame = undefined;
       mounted = false;
     },
@@ -224,6 +317,19 @@ export function createAgentGalaxy(make, states, canAnimate) {
       track.clear();
       rowsByKey = new Map(rows.map(row => [key(row), row]));
       const { parents, points, labels, orbits } = layout(rows);
+      lineage = parents;
+      projectLabels = labels;
+      nodes.clear();
+      edges.clear();
+      const all = make('option','全部节点 · ' + rowsByKey.size);
+      all.value = '';
+      jump.replaceChildren(all);
+      const entries = [...rowsByKey].sort((a,b) => Number(urgent(b[1])) - Number(urgent(a[1])) || compare(a[0],b[0]));
+      for (const [id,row] of entries) {
+        const option = make('option',[status(row),row.title,row.project,row.environment].join(' · '));
+        option.value = id;
+        jump.append(option);
+      }
       world.replaceChildren();
       for (const { x, y, radius } of orbits) world.append(svg('circle', { cx:x, cy:y, r:radius, class:'galaxy-orbit' }));
       for (const { x, y, label } of labels) {
@@ -234,31 +340,35 @@ export function createAgentGalaxy(make, states, canAnimate) {
       for (const [id, parent] of parents) {
         const a = points.get(parent), b = points.get(id);
         const path = { x1:a.x, y1:a.y, x2:b.x, y2:b.y };
-        world.append(svg('line', { ...path, class:'galaxy-edge' }));
-        if (rowsByKey.get(id).status === 'active') world.append(svg('line', { ...path, class:'galaxy-particles' }));
+        const lines = [svg('line', { ...path, class:'galaxy-edge' })];
+        if (rowsByKey.get(id).status === 'active') lines.push(svg('line', { ...path, class:'galaxy-particles' }));
+        edges.set(id,lines);
+        world.append(...lines);
       }
       for (const [id, point] of points) {
         const row = rowsByKey.get(id);
-        const tone = states[row.status]?.tone ?? 'normal';
+        const tone = row.status === 'failed' ? 'urgent' : states[row.status]?.tone ?? 'normal';
         const node = svg('g', { class:'galaxy-node', tabindex:0, role:'button', 'data-tone':tone,
-          'aria-label':row.title + ' · ' + (states[row.status]?.label ?? '关联会话') });
+          'aria-label':[row.title,status(row),row.project,row.environment].join(' · ') });
+        nodes.set(id,node);
         node.dataset.key = id;
         node.dataset.focusKey = 'galaxy-' + id;
         const center = 'translate(' + point.x + 'px,' + point.y + 'px)';
         node.style.transform = center;
         const radius = point.depth ? 9 : 15;
         const title = svg('title');
-        title.textContent = row.title;
+        title.textContent = node.getAttribute('aria-label');
         node.append(title, svg('circle', {r:radius + 8, class:'galaxy-hit'}),
-          svg('circle', {r:radius, class:'galaxy-core'}), svg('circle', {r:point.depth ? 3 : 5, class:'galaxy-center'}));
-        if (!point.depth) {
-          const name = svg('text', { x:0, y:31, 'text-anchor':'middle', class:'galaxy-label' });
-          name.textContent = row.title.length > 20 ? row.title.slice(0, 19) + '…' : row.title;
-          node.append(name);
-        }
-        node.onclick = () => select(id);
+          svg('circle', {r:radius + 6, class:'galaxy-halo'}),
+          svg('circle', {r:radius, class:'galaxy-core'}));
+        if (urgent(row)) {
+          const symbol = svg('text', { x:0, y:4, 'text-anchor':'middle', class:'galaxy-alert' });
+          symbol.textContent = row.status === 'failed' ? '×' : row.status === 'approval' ? '!' : '?';
+          node.append(symbol);
+        } else node.append(svg('circle', {r:point.depth ? 3 : 5, class:'galaxy-center'}));
+        node.onclick = () => select(id,true);
         node.onkeydown = event => {
-          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(id); }
+          if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(id,true); }
         };
         world.append(node);
         const parentPoint = previous.get(parents.get(id)) ?? points.get(parents.get(id));
@@ -283,7 +393,13 @@ export function createAgentGalaxy(make, states, canAnimate) {
         }
       }
       mounted = true;
-      select(rowsByKey.has(selected) ? selected : null);
+      world.append(captions);
+      if (selected && !points.has(selected)) return overview();
+      if (selected && previous.has(selected)) {
+        x += points.get(selected).x - previous.get(selected).x;
+        y += points.get(selected).y - previous.get(selected).y;
+      }
+      select(selected ?? null);
       camera();
     },
   };

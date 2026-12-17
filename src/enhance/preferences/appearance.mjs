@@ -38,7 +38,7 @@ export function createAppearance(themes, normalize, css, env = window) {
   style.id = 't3code-enhance-appearance';
   env.document.head.append(style);
   const listeners = new Set();
-  let current, committed, previewing = false;
+  let current, committed, saved, previewing = false;
   function apply(value) {
     current = normalize(value, themes);
     style.textContent = css(themes[current.theme], current.mode, current);
@@ -52,6 +52,7 @@ export function createAppearance(themes, normalize, css, env = window) {
     } catch { /* Missing storage or invalid JSON uses the defaults. */ }
     apply(value);
     committed = current;
+    saved = current;
     previewing = false;
     // Write versioned, validated preferences back once so old fields are migrated in place.
     if (parsed && raw !== JSON.stringify(current)) {
@@ -67,6 +68,7 @@ export function createAppearance(themes, normalize, css, env = window) {
     themes,
     normalize: value => normalize(value, themes),
     get value() { return current; },
+    get saved() { return saved; },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -83,6 +85,7 @@ export function createAppearance(themes, normalize, css, env = window) {
       committed = current;
       try { env.localStorage.setItem(key, JSON.stringify(current)); }
       catch { return false; }
+      saved = current;
       return true;
     },
     dispose() {

@@ -80,7 +80,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       font-variant-numeric: tabular-nums;
     }
     button { font: inherit; color: inherit; cursor: pointer; }
-    button:focus-visible, a:focus-visible { outline: 2px solid var(--enhance-focus,var(--enhance-accent)); outline-offset: 2px; }
+    :is(button,a,summary,input,select):focus-visible {
+      outline: 2px solid var(--enhance-focus,var(--enhance-accent)); outline-offset: 2px; }
+    .entry:focus-visible { box-shadow: 0 0 0 2px var(--enhance-bg); }
     svg { width: 14px; height: 14px; flex: none; stroke: currentColor; stroke-width: 1.7; fill: none;
       stroke-linecap: round; stroke-linejoin: round; }
     svg.filled { fill: currentColor; stroke: none; }
@@ -169,6 +171,19 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   inline.host.id = 't3code-enhance-session-usage';
   inline.host.shadowRoot.append(make('style', islandCSS));
   const strip = make('div', '', 'usage-strip');
+  function setIslandPhase(target, phase) {
+    if (target.dataset.phase === phase) return;
+    target.dataset.phase = phase;
+    target.removeAttribute('data-pulse');
+    if (phase !== 'completed' || !effectEnabled('celebration') || reducedMotion.matches || document.hidden) return;
+    target.setAttribute('data-pulse', '');
+  }
+  function clearPulse(event) {
+    if (event.animationName === 'ripple' && event.target === event.currentTarget) {
+      event.currentTarget.removeAttribute('data-pulse');
+    }
+  }
+  strip.onanimationend = strip.onanimationcancel = clearPulse;
   const fold = make('button', '', 'entry fold');
   fold.type = 'button';
   fold.append(icon('next'));
@@ -297,8 +312,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   const settings = make('div', '', 'appearance-settings');
   settings.id = 'appearance-settings';
   const ambient = appearance ? createAmbientBackground() : null;
+  let rehearsal;
   function showSettings(open) {
     if (!open) {
+      rehearsal?.reset();
       ambient?.cancel();
       appearance?.cancel();
     }
@@ -306,6 +323,129 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     appearanceButton.setAttribute('aria-expanded', String(open));
   }
   showSettings(false);
+  // Only the artwork is shared with the composer. No run tracker or completion events.
+  function createRehearsal() {
+    const phases = [
+      ['idle', '待机', .32], ['thinking', '思考', .35], ['output', '生成', .43],
+      ['command', '执行', .48], ['agents', '协作', .58], ['completed', '成功', .64],
+      ['failed', '失败', .76],
+    ];
+    const demo = createIsland(make, effectEnabled);
+    const box = make('details', '', 'rehearsal');
+    const heading = make('summary', '外观试映台');
+    const count = make('span');
+    heading.append(count);
+    const reel = make('div', '', 'reel');
+    const strip = make('div', '', 'usage-strip');
+    const label = make('span', '', 'phase-label');
+    const wave = make('span', '', 'signal-stage');
+    wave.setAttribute('aria-hidden', 'true');
+    for (const height of [18,34,22,48,76,36,20,40,88,60,30,44,68,26,38,16]) {
+      const bar = make('i');
+      bar.style.setProperty('--height', height + '%');
+      bar.style.setProperty('--delay', -wave.childElementCount * .17 + 's');
+      wave.append(bar);
+    }
+    strip.onanimationend = strip.onanimationcancel = clearPulse;
+    strip.append(demo.core, label, wave);
+    const play = make('button', '', 'entry');
+    play.type = 'button';
+    reel.append(strip, play);
+    const choices = make('div', '', 'choices');
+    choices.setAttribute('role', 'group');
+    choices.setAttribute('aria-label', '演示状态');
+    box.append(heading, choices);
+    settings.append(box);
+    let index = 0, timer, paused = false;
+    const duration = 1800;
+    let remaining = duration, deadline;
+    function draw() {
+      const [phase, name, ratio] = phases[index];
+      count.textContent = '演示 · ' + (index + 1) + ' / ' + phases.length;
+      setIslandPhase(strip, phase);
+      label.textContent = name;
+      demo.start({ phase, key: 'sample' }, ratio, usageTone(ratio));
+      wave.toggleAttribute('data-active', index > 0 && index < 5);
+      for (const [i, button] of Array.from(choices.children).entries()) {
+        button.setAttribute('aria-pressed', String(i === index));
+      }
+    }
+    function stop(freeze = true) {
+      clearTimeout(timer);
+      timer = undefined;
+      paused = false;
+      box.toggleAttribute('data-still', freeze);
+      play.textContent = index ? '重播演示' : '播放演示';
+    }
+    function reset() {
+      index = 0;
+      stop();
+      demo.stop();
+      draw();
+    }
+    function pause() {
+      if (timer == null) { box.toggleAttribute('data-still', true); return; }
+      remaining = Math.max(0, deadline - performance.now());
+      stop();
+      paused = true;
+      play.textContent = '继续演示';
+    }
+    function advance(delay) {
+      if (!box.open || settings.hidden || document.hidden || disposed) return reset();
+      paused = false;
+      box.removeAttribute('data-still');
+      play.textContent = '暂停演示';
+      deadline = performance.now() + delay;
+      timer = setTimeout(() => {
+        if (index === phases.length - 1) return stop();
+        index++;
+        draw();
+        advance(duration);
+      }, delay);
+    }
+    play.onclick = () => {
+      if (timer != null) return pause();
+      if (paused) return advance(remaining);
+      reset();
+      advance(duration);
+    };
+    phases.forEach(([, name], i) => {
+      const button = make('button', name, 'entry');
+      button.type = 'button';
+      button.onclick = () => { index = i; stop(false); draw(); };
+      button.onkeydown = event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const length = phases.length;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? length - 1 :
+          (i + (event.key === 'ArrowRight' ? 1 : -1) + length) % length;
+        choices.children[next].focus();
+        choices.children[next].click();
+      };
+      choices.append(button);
+    });
+    function syncMotion() {
+      const still = reducedMotion.matches || appearance.value.motion === 'zen';
+      if (still) stop();
+      play.hidden = still;
+    }
+    box.ontoggle = () => {
+      if (box.open) choices.before(reel);
+      else { reset(); reel.remove(); }
+    };
+    reducedMotion.addEventListener('change', syncMotion);
+    reset();
+    return {
+      reset, pause, syncMotion,
+      dispose() {
+        stop();
+        demo.dispose();
+        box.ontoggle = null;
+        reducedMotion.removeEventListener('change', syncMotion);
+      },
+    };
+  }
   let unsubscribe;
   if (appearance) {
     function picker(label, options) {
@@ -328,6 +468,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       swatch.style.background = 'linear-gradient(135deg, light-dark(' + accent.join() + '), light-dark(' + cache.join() + '))';
       button.prepend(swatch);
     }
+    rehearsal = createRehearsal();
     const mode = picker('明暗模式', { auto: '跟随宿主', light: '浅色', dark: '深色' });
     const intensity = picker('动效强度', { zen: 'Zen 节能', pro: 'Pro 标准', ultra: 'Ultra 极致' });
     const material = picker('材质', { glass: '磨砂玻璃', solid: '实色' });
@@ -489,6 +630,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     actions.append(notice, reset, cancel, apply);
     settings.append(actions);
     function syncAppearance() {
+      rehearsal.syncMotion();
       const value = appearance.value;
       ambient.apply(value);
       for (const [index, field] of colorInputs.entries()) {
@@ -551,7 +693,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       }
     }
     reset.onclick = () => { ambient.cancel(); save(null); };
-    cancel.onclick = () => { ambient.cancel(); appearance.cancel(); notice.textContent = ''; };
+    cancel.onclick = () => { rehearsal.reset(); ambient.cancel(); appearance.cancel(); notice.textContent = ''; };
     apply.onclick = async () => {
       const value = appearance.value;
       apply.disabled = true;
@@ -766,6 +908,18 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     monitorStatus.textContent = text;
     monitorStatus.hidden = !text;
   }
+  function monitorStyle() {
+    const value = appearance?.saved;
+    const theme = value && appearance.themes[value.theme];
+    if (!theme) return;
+    const hostMode = document.body.closest('.dark,.light,[data-theme="dark"],[data-theme="light"]');
+    const dark = value.mode === 'auto' ? (hostMode ? hostMode.matches('.dark,[data-theme="dark"]') :
+      matchMedia('(prefers-color-scheme: dark)').matches) : value.mode === 'dark';
+    const colors = ['bg','text','muted','accent','cache'].map(key => theme[key][dark ? 1 : 0]);
+    if (!colors.every(color => /^#[0-9a-f]{6}$/i.test(color))) return;
+    const motion = reducedMotion.matches || value.effects?.flow === false ? 'zen' : value.motion ?? 'pro';
+    return [...colors,motion,signalMode].join('|');
+  }
   async function monitorRequest(action, sample, active = 0) {
     const owner = monitorOwner;
     if (!owner) return false;
@@ -774,6 +928,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       headers['X-T3ZH-Phase'] = sample.phase;
       headers['X-T3ZH-Elapsed'] = sample.elapsed == null ? '-' : String(Math.min(9999999, sample.elapsed));
       headers['X-T3ZH-Active'] = String(Math.min(99999, active));
+      const style = monitorStyle();
+      if (style) headers['X-T3ZH-Style'] = style;
     }
     try {
       const response = await fetch('http://127.0.0.1:' + updater.port + '/monitor', {
@@ -825,8 +981,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
   }
   footer.append(result, links, official, monitorSection, expand);
   panel.append(heading, settings, views, content, footer);
-  root.append(make('style', style + `
-    .panel { box-sizing: border-box; width: min(456px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+  root.append(make('style', style + islandCSS + `
+    .panel { box-sizing: border-box; container: dashboard / inline-size;
+      width: min(456px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
       display: flex; flex-direction: column; overflow: hidden; border-radius: var(--enhance-radius,16px);
       color: var(--enhance-text); background: var(--enhance-surface, var(--enhance-bg));
       border: 1px solid var(--enhance-border-strong);
@@ -835,6 +992,29 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .monitor-section { display: grid; gap: 3px; max-width: 100%; }
     .monitor-button { color: var(--enhance-accent); font-size: 11px; }
     .appearance { color: var(--enhance-accent); padding: 3px 6px; }
+    .rehearsal { margin: 6px 0 10px; border-block: 1px solid var(--enhance-edge);
+      padding: 5px 0; font-size: 11px; }
+    .rehearsal summary { cursor: pointer; line-height: 24px; color: var(--enhance-text); }
+    .rehearsal summary span { float: right; font-variant-numeric: tabular-nums; color: var(--enhance-muted); }
+    .reel { display: flex; gap: 8px; align-items: center; padding: 9px 6px;
+      border-radius: var(--enhance-radius); background: var(--enhance-surface);
+      backdrop-filter: blur(var(--enhance-blur)); }
+    .reel .usage-strip { flex: 1; min-width: 0; gap: 6px; padding: 3px 10px 3px 4px; }
+    .reel .energy, .reel .energy svg { width: 32px; height: 32px; }
+    .reel .phase-label { white-space: nowrap; color: var(--enhance-text); }
+    .reel .signal-stage { display: flex; align-items: center; flex: 1; gap: 2px;
+      height: 22px; background: transparent; }
+    .reel .signal-stage i { flex: 1; background: var(--signal); }
+    .reel .entry { color: var(--enhance-accent); background: var(--enhance-fill); }
+    .reel .entry[hidden] { display: none; }
+    .rehearsal .choices { gap: 2px; margin: 5px 0 0; }
+    .rehearsal .choices button { padding: 2px; }
+    .rehearsal[data-still] .usage-strip, .rehearsal[data-still] .usage-strip *,
+    .rehearsal[data-still] .usage-strip::before, .rehearsal[data-still] .usage-strip::after {
+      animation-play-state: paused !important; transition: none !important; }
+    .rehearsal:not([open]) .usage-strip, .rehearsal:not([open]) .usage-strip *,
+    :host([data-zen]) .rehearsal .usage-strip *, :host([data-zen]) .rehearsal .usage-strip {
+      animation: none !important; transition: none !important; }
     .appearance-settings { margin: 0 12px 10px; padding: 8px; max-height: 46dvh;
       flex-shrink: 0; border: 1px solid var(--enhance-edge);
       border-radius: var(--enhance-radius); background: var(--enhance-bg); overflow: auto; }
@@ -927,8 +1107,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       pointer-events: none; background: var(--enhance-accent);
       transform: translateX(calc(100% * var(--view-index, 0))); }
     .copy-check { color: var(--enhance-ok); }
-    .bento-card[data-spotlight] { background: radial-gradient(circle at var(--light-x) var(--light-y),
-        color-mix(in srgb,var(--enhance-accent) 17%,transparent),transparent 140px),var(--enhance-card); }
+    .panel[data-mode="full"] .bento-card[data-spotlight] {
+      background: radial-gradient(circle at var(--light-x) var(--light-y),
+        var(--enhance-spotlight,transparent),transparent 140px),var(--enhance-card); }
     @media (prefers-reduced-motion: no-preference) {
       .view-marker { transition: transform 240ms cubic-bezier(.2,.75,.3,1); }
       .entry { transition-property: scale, background-color, color, border-color, box-shadow; }
@@ -1107,8 +1288,57 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     .heat-cell[data-level="4"] { background: var(--enhance-cache); }
     .heat-cell:is(:hover,:focus-visible) { outline: 1px solid var(--enhance-accent); outline-offset: 0; }
     .heat-detail { min-height: 1.5em; font-variant-numeric: tabular-nums; }
-    .recap-reading { padding: 9px; border-inline-start: 2px solid var(--enhance-accent); }
-    .recap-reading strong { font-size: 21px; overflow-wrap: anywhere; }
+    .recap-dialog {
+      box-sizing: border-box; width: min(760px,94vw); max-height: 92dvh; overflow: auto;
+      color: var(--enhance-text); background: var(--enhance-bg); box-shadow: var(--enhance-shadow);
+      border: 1px solid var(--enhance-edge); border-radius: var(--enhance-radius);
+      padding: clamp(12px,3vw,30px); font: inherit; overscroll-behavior: contain;
+    }
+    .recap-dialog::backdrop { background: #060918ad; backdrop-filter: blur(10px); }
+    .recap-dialog .card-head { margin-bottom: 16px; }
+    .recap-dialog .card-head strong { font-size: 18px; }
+    .recap-rail { display: flex; gap: 4px; margin-block: 4px; }
+    .recap-rail span { flex: 1; height: 3px; border-radius: 3px; background: var(--enhance-border); }
+    .recap-rail [data-lit] { background: var(--enhance-accent); }
+    .recap-reading {
+      --ink: var(--enhance-accent); container-type: inline-size;
+      position: relative; isolation: isolate; overflow: hidden; border-radius: var(--enhance-radius);
+      background: radial-gradient(ellipse at 50% 105%,color-mix(in srgb,var(--ink) 14%,transparent),transparent 70%),
+        var(--enhance-bg); text-align: center;
+    }
+    .recap-reading:is([data-chapter="usage"],[data-chapter="model"]) { --ink: var(--enhance-input); }
+    .recap-reading:is([data-chapter="award"],[data-chapter="poster"]) { --ink: var(--enhance-cache); }
+    .recap-reading::before, .recap-reading::after {
+      content: ''; position: absolute; pointer-events: none; z-index: -1; inset: 50% auto auto 50%;
+      width: 84%; aspect-ratio: 1; border: 1px solid color-mix(in srgb,var(--ink) 15%,transparent);
+      border-radius: 50%; transform: translate(-50%,-50%) rotate(-18deg) scaleY(.58);
+    }
+    .recap-reading::after { width: 95%; border-style: dashed; transform: translate(-50%,-50%) rotate(18deg) scaleY(.54); }
+    .recap-reading[data-chapter="calendar"]::before, .recap-reading[data-chapter="calendar"]::after { display:none; }
+    .recap-frame { display:flex; flex-direction:column; align-items:center; justify-content:center;
+      box-sizing:border-box; min-height:224px; padding:20px 12px; gap:10px; overflow-wrap:anywhere; }
+    .recap-frame > * { max-width:100%; }
+    .recap-frame strong { color:var(--ink); font-size:clamp(26px,11cqi,80px); line-height:1.15;
+      font-variant-numeric: tabular-nums; letter-spacing:-.035em; }
+    .recap-frame strong[data-long="true"] { font-size:clamp(19px,6.6cqi,48px); }
+    .recap-frame .recap-hint { font-size:11px; }
+    .recap-reading[data-chapter="poster"] .recap-frame {
+      min-height: unset; width:min(82%,330px); aspect-ratio: 4/5; margin:18px auto;
+      border:1px solid var(--enhance-edge); border-radius:var(--enhance-radius);
+      box-shadow:var(--enhance-shadow); background:var(--enhance-surface); container-type:inline-size;
+    }
+    .recap-stamp { border-top:1px solid var(--enhance-edge); padding-top:10px; font-size:11px; }
+    .recap-dialog .recap-frame { min-height:clamp(270px,48dvh,490px); gap:18px; font-size:16px; }
+    .recap-dialog .recap-hint { font-size:13px; }
+    .recap-calendar { display:grid; width:100%; gap:2px; grid-template-rows:repeat(7,auto); }
+    .recap-calendar i { aspect-ratio:1; background:var(--enhance-border-strong); border-radius:30%; }
+    .recap-calendar [data-missing] { background:none; box-shadow:inset 0 0 0 1px var(--enhance-border); }
+    .recap-index { color:var(--enhance-muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .recap-nav { margin-block:8px; }
+    .recap-nav .entry { padding-inline:6px; }
+    .recap-nav [aria-disabled="true"] { color:var(--enhance-muted); cursor:default; opacity:.62; }
+    .recap-nav .entry:last-child { margin-inline-start:auto; color:var(--enhance-accent); background:var(--enhance-fill); }
+    .recap-dialog .footnote { overflow-wrap:anywhere; }
     .galaxy-toolbar [aria-pressed="true"] { background: var(--enhance-fill); color: var(--enhance-accent);
       border-color: var(--enhance-edge); }
     .galaxy-map { display: block; width: 100%; height: clamp(200px, 33vh, 390px);
@@ -1116,11 +1346,33 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       background: radial-gradient(ellipse at 50% 45%,var(--enhance-fill),transparent),var(--enhance-bg);
       touch-action: none; cursor: grab; }
     .galaxy-map:active { cursor: grabbing; }
+    .galaxy-jump { box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+      border:1px solid var(--enhance-edge); border-radius:8px; padding:6px 8px;
+      color:var(--enhance-text); background:var(--enhance-bg); font:inherit; text-overflow:ellipsis; }
+    .galaxy-map:focus-visible { outline:2px solid var(--enhance-focus); outline-offset:1px; }
     .galaxy-map :is(.galaxy-orbit,.galaxy-edge,.galaxy-particles) { vector-effect: non-scaling-stroke; pointer-events: none; }
     .galaxy-orbit { stroke: var(--enhance-border-strong); stroke-dasharray: 2 5; }
     .galaxy-edge { stroke: var(--enhance-accent); opacity: .4; }
     .galaxy-particles { stroke: var(--enhance-cache); stroke-width: 2; stroke-dasharray: 1 14; }
     .galaxy-label { font-size: 12px; fill: var(--enhance-muted); stroke: none; pointer-events: none; }
+    .galaxy-captions .galaxy-label { font-size:13px; paint-order:stroke; stroke:var(--enhance-bg);
+      stroke-width:4px; stroke-linejoin:round; fill:var(--enhance-text); }
+    .galaxy-captions [data-rank="0"] { fill:var(--enhance-accent); font-weight:750; }
+    .galaxy-captions [data-rank="1"] { fill:var(--enhance-warn); font-weight:650; }
+    .galaxy-map [data-dim] { opacity:.23; }
+    .galaxy-map [data-dim]:is(:hover,:focus-visible) { opacity:1; }
+    .galaxy-map .galaxy-edge[data-connected] { stroke-width:2; opacity:1; }
+    .galaxy-map .galaxy-particles[data-dim] { visibility:hidden; animation-play-state:paused; }
+    .galaxy-alert { fill:currentColor; stroke:none; font-size:13px; font-weight:800; }
+    .galaxy-halo { fill:none; stroke:currentColor; stroke-width:1.5; opacity:0; }
+    .galaxy-node[data-neighbor] .galaxy-halo { opacity:.75; stroke-dasharray:3 4; }
+    .galaxy-node[aria-pressed="true"] .galaxy-halo { opacity:1; stroke-dasharray:20 6 3 6;
+      filter:drop-shadow(0 0 3px currentColor); }
+    .galaxy-node:focus-visible .galaxy-halo { opacity:1; stroke:var(--enhance-focus); }
+    @media(prefers-reduced-motion:no-preference) {
+      :host(:not([data-zen]):not([data-no-flow])) .galaxy-map :is(.galaxy-node,.galaxy-edge,.galaxy-halo) {
+        transition:opacity 180ms ease; }
+    }
     .galaxy-node { color: var(--enhance-accent); cursor: pointer; }
     .galaxy-node[data-tone="ok"] { color: var(--enhance-ok); }
     .galaxy-node[data-tone="warn"] { color: var(--enhance-warn); }
@@ -1135,7 +1387,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     :host([data-galaxy-expanded]) { inset: 0 !important; overflow: auto; background: var(--enhance-bg); }
     :host([data-galaxy-expanded]) .panel { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; }
     :host([data-galaxy-expanded]) :is(.panel > header,.panel > .views,.panel > footer,.content > .galaxy-toolbar) { display: none; }
-    :host([data-galaxy-expanded]) .galaxy-map { height: calc(100dvh - 180px); min-height: 170px; }
+    :host([data-galaxy-expanded]) .galaxy-map { height: calc(100dvh - 255px); min-height: 170px; }
     @media(prefers-reduced-motion:no-preference) {
       .galaxy-particles { animation: galaxy-stream 1.8s linear infinite; }
       @keyframes galaxy-stream { to { stroke-dashoffset: -30; } }
@@ -1218,6 +1470,81 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       background: var(--enhance-card); border: 1px dashed var(--enhance-border-strong); }
     .empty-state svg { width: 20px; height: 20px; color: var(--enhance-muted); opacity: .7; }
     .empty-state p { font-size: 11.5px; color: var(--enhance-muted); }
+
+    /* Keep the same hierarchy in a narrow dock and a floating panel. */
+    .heading-actions, .heading-actions .close { flex: none; }
+    .heading-actions .close { color: var(--enhance-text); }
+    .heading-actions .close:hover { color: var(--enhance-danger); }
+    .panel :is(.usage-tile,.kpi-box,.context-gauge) strong {
+      font-variant-numeric: lining-nums tabular-nums; font-weight: 700; }
+    .status-dot[data-tone="warn"] { border-radius: 1px; transform: rotate(45deg); }
+    .status-dot[data-tone="urgent"] { border-radius: 1px; }
+    .panel :is(.choices,.views) .entry:focus-visible { outline-offset: -2px; }
+    .rehearsal summary:focus-visible { outline-offset: 0; border-radius: 4px; }
+    @container dashboard (max-width: 360px) {
+      header { padding: 9px 10px; gap: 4px; flex-wrap: nowrap; }
+      .heading-title { min-width: 0; gap: 5px; }
+      .heading-title strong { font-size: 13px; overflow-wrap: anywhere; }
+      .heading-actions { gap: 4px; }
+      .language { padding-inline: 6px; }
+      .views { margin: 0 8px 7px; gap: 0; }
+      .views .entry { padding-inline: 2px; font-size: 11.5px; }
+      .appearance-settings { margin: 0 8px 6px; padding: 6px; }
+      .appearance-settings .choices[aria-label="主题"] {
+        display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); }
+      .appearance-settings .choices button { padding-inline: 2px; gap: 3px; }
+      .appearance-slider { grid-template-columns: 5.5em minmax(0,1fr) 3em; gap: 4px; }
+      .reel { gap: 4px; padding-inline: 2px; }
+      .reel .usage-strip { gap: 4px; padding-right: 6px; }
+      .reel .signal-stage { gap: 1px; }
+      .content { padding: 3px 9px 10px; gap: 7px; }
+      .context-gauge { max-width: 190px; }
+      .bento-card { padding: 9px; }
+      .card-head, .model-row-meta { flex-wrap: wrap; gap: 4px; }
+      .card-head .pill-badge { white-space: normal; max-width: 100%; box-sizing: border-box; }
+      .usage-summary, .insights-grid, .kpi-row {
+        grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+      .usage-summary .usage-tile:last-child:nth-child(odd), .usage-tile[data-long-value] {
+        grid-column: 1 / -1; }
+      .panel[data-mode="full"] .usage-tile, .kpi-box { padding: 8px; }
+      .panel[data-mode="full"] .usage-tile strong, .kpi-row .kpi-box strong {
+        font-size: clamp(15px,5.3cqi,18px); }
+      .usage-tile .tile-sub { white-space: normal; overflow-wrap: anywhere; }
+      .usage-tile .tile-label svg, .shortcut-btn svg { display: none; }
+      .legend-grid { gap: 4px; }
+      .legend-label { gap: 3px; }
+      .chart-wrap .chart { gap: 1px; }
+      .kv-list { grid-template-columns: minmax(0, 2fr) minmax(0,3fr); gap: 5px; }
+      .model-row-val { max-width: 50%; text-align: end; }
+      .shortcut-btn { padding-inline: 4px; white-space: normal; }
+      footer { padding: 6px 8px; }
+      .links { flex-wrap: wrap; }
+      .links .entry { padding-inline: 3px; }
+    }
+    @container dashboard (max-width: 320px) {
+      .brand-icon { display: none; }
+      .agent-icon { width: 20px; height: 20px; border-radius: 6px; }
+      .agent-list li, .task-row-head { gap: 5px; }
+      .agent-list .pill-badge, .task-row .pill-badge {
+        max-width: 45%; white-space: normal; box-sizing: border-box; }
+      .panel[data-mode="full"] .views .entry { padding-block: 6px; }
+      .context-gauge { max-width: 164px; }
+      .rehearsal .choices { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); }
+      .rehearsal .choices button { padding-inline: 0; }
+      .appearance-actions { gap: 2px; }
+      .appearance-actions .entry { padding-inline: 4px; }
+      .legend-grid { grid-template-columns: 1fr; }
+      .legend-item { flex-direction: row; justify-content: space-between; align-items: baseline; gap: 6px; }
+      .legend-val { text-align: end; }
+      .empty-state { padding: 14px 8px; }
+    }
+    @container dashboard (max-width: 265px) {
+      .usage-summary, .insights-grid, .shortcut-bar { grid-template-columns: 1fr; }
+      .rehearsal .choices, .appearance-settings .choices[aria-label="主题"] {
+        grid-template-columns: repeat(3,minmax(0,1fr)); }
+      .reel .signal-stage { display: none; }
+      .lang-dot { display: none; }
+    }
   `), panel);
 
   const scrollPositions = new Map();
@@ -1251,6 +1578,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     panelHost.dataset.docked = String(docked);
   }
   function dismiss(restoreFocus = false) {
+    root.querySelector('.recap-dialog[open]')?.close();
     closeGalaxy();
     clearMotion();
     showSettings(false);
@@ -1310,11 +1638,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     if (!hovering) panel.focus({ preventScroll: true });
   }
   const onPointer = event => {
+    if (event.target.closest?.('dialog[data-t3code-poster]')) return;
     const nodes = event.composedPath();
     if (trigger && !docked && !nodes.includes(panelHost) && !nodes.includes(trigger)) dismiss();
   };
   const onKey = event => {
-    if (event.isComposing || composing) return;
+    if (event.isComposing || composing || event.target.closest?.('dialog[data-t3code-poster]')) return;
+    if (root.querySelector('.recap-dialog[open]')) return;
     if (event.key === 'Escape' && galaxy?.closeExpanded()) {
       event.stopPropagation();
       return;
@@ -1477,6 +1807,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       const rows = activity.topology ?? activity.rows;
       if (!rows.length) {
         closeGalaxy();
+        galaxy?.dispose();
+        galaxy = undefined;
         content.append(emptyBox('当前没有运行中或等待处理的会话。'));
         return;
       }
@@ -1643,7 +1975,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     const oldWidth = inline.button.offsetWidth;
     const animate = chromeKey != null;
     chromeKey = badgeKey;
-    strip.dataset.phase = run.phase;
+    setIslandPhase(strip, run.phase);
     strip.toggleAttribute('data-collapsed', collapsed);
     island.start(run, value.contextRate, usageTone(value.contextRate));
     const contextLabels = regular.map(([, name, amount, printer]) => name + ' ' + printer.format(amount));
@@ -1748,13 +2080,14 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       if (tone && tone !== 'normal') tile.dataset.tone = tone;
       const cap = make('span', '', 'tile-label');
       cap.append(icon(iconName), label);
+      tile.toggleAttribute('data-long-value', String(val).length > 10);
       tile.append(cap, make('strong', val), make('span', sub, 'tile-sub'));
       kpiGrid.append(tile);
     }
     content.append(kpiGrid);
 
     if (insightsDays === 30 || !Number.isInteger(insightsDays)) {
-      renderReports ??= createInsightReports(make, integer, showReportPoster);
+      renderReports ??= createInsightReports(make, integer, showReportPoster, () => effectEnabled('flow'));
       content.append(...renderReports(summary, insightsDays));
     }
     if (summary.daily.length && Number.isInteger(insightsDays)) {
@@ -1809,6 +2142,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     content.append(modelCard);
   }
   let gauge, signalMode = 'wave';
+  const signalKey = 't3code-enhance:signal-mode';
+  try {
+    const stored = localStorage.getItem(signalKey);
+    if (['wave','bars','pulse'].includes(stored)) signalMode = stored;
+  } catch { /* Keep the default when storage is disabled. */ }
   function activitySignal() {
     const card = make('section', '', 'bento-card');
     const heading = make('div', '', 'card-head');
@@ -1859,11 +2197,15 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       button.type = 'button';
       button.value = key;
       button.dataset.focusKey = 'signal-' + key;
-      button.onclick = () => { signalMode = key; draw(); };
+      button.onclick = () => {
+        signalMode = key;
+        try { localStorage.setItem(signalKey,key); } catch { /* Window-local selection. */ }
+        draw();
+      };
       controls.append(button);
     }
     draw();
-    card.append(heading, controls, stage, make('p', '生成速率暂无数据', 'footnote'));
+    card.append(heading, controls, stage, make('p', '生成速率暂无数据 · 波形仅表示活动状态', 'footnote'));
     return card;
   }
 
@@ -1928,7 +2270,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
       if (tone !== 'normal') tile.dataset.tone = tone;
       const caption = make('span', '', 'tile-label');
       caption.append(icon(name), label);
-      tile.append(caption, make('strong', printer.format(amount)));
+      const formatted = printer.format(amount);
+      tile.toggleAttribute('data-long-value', formatted.length > 10);
+      tile.append(caption, make('strong', formatted));
       if (sub) tile.append(make('span', sub, 'tile-sub'));
       if (name === 'cache') {
         const meter = make('div', '', 'meter'), fill = make('span');
@@ -2178,6 +2522,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     panelHost.toggleAttribute('data-suspended', document.hidden);
     ambient?.visibility();
     if (document.hidden) {
+      rehearsal?.pause();
       galaxy?.pause();
       clearMotion();
       island.stop();
@@ -2236,6 +2581,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, transl
     window.removeEventListener('pageshow', resumeDesktopMonitor);
     closeGalaxy();
     galaxy?.dispose?.();
+    rehearsal?.dispose();
+    document.querySelector('dialog[data-t3code-poster][open]')?.close();
+    root.querySelector('.recap-dialog[open]')?.close();
     island.dispose();
     clearTimeout(copyTimer);
     clearMotion();

@@ -73,7 +73,7 @@ export function themeCSS(theme, mode, options = {}) {
   const tint = Array.isArray(options.tint) && options.tint.length === 2 &&
     options.tint.every(color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color))
     ? 'light-dark(' + options.tint.join(',') + ')' : 'var(--enhance-accent)';
-  const scope = ':is(#t3code-enhance-session-usage,#t3code-enhance-dashboard-entry,#t3code-enhance-dashboard-panel,[data-t3code-enhance-reply-usage],[data-t3code-enhance-report])';
+  const scope = ':is(#t3code-enhance-session-usage,#t3code-enhance-dashboard-entry,#t3code-enhance-dashboard-panel,[data-t3code-enhance-reply-usage],[data-t3code-enhance-report],[data-t3code-poster])';
   const colors = ['bg', 'text', 'muted', 'accent', 'input', 'cache', 'output'].map(key =>
     '--enhance-' + key + ':light-dark(' + theme[key].join(',') + ');').join('\n');
   const scheme = mode === 'auto'
@@ -93,14 +93,24 @@ export function themeCSS(theme, mode, options = {}) {
       --enhance-space: 4px;
       --enhance-speed: ${options.motion === 'zen' ? 0 : 150}ms;
       --enhance-ease: cubic-bezier(.2,.7,.25,1);
-      --enhance-focus: var(--enhance-accent);
+      --enhance-focus: color-mix(in srgb,var(--enhance-accent) 84%,var(--enhance-text));
+      --enhance-border: color-mix(in srgb,var(--enhance-text) 15%,transparent);
+      --enhance-border-strong: color-mix(in srgb,var(--enhance-text) 29%,transparent);
+      --enhance-spotlight: light-dark(
+        color-mix(in srgb,var(--enhance-accent) 6%,transparent),
+        color-mix(in srgb,var(--enhance-accent) 15%,transparent));
+      --enhance-halo: light-dark(
+        color-mix(in srgb,var(--enhance-tint) ${Math.round(glow * .5)}%,transparent),
+        color-mix(in srgb,var(--enhance-tint) ${glow}%,transparent));
       --enhance-font: system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
-      --enhance-shadow: 0 14px 42px light-dark(#21254720,#0006);
-      --enhance-edge: color-mix(in srgb, var(--enhance-accent) 27%,var(--enhance-bg));
-      --enhance-card: linear-gradient(125deg, color-mix(in srgb, var(--enhance-accent) 8%,transparent),transparent),
-        color-mix(in srgb,var(--enhance-text) 3%,var(--enhance-bg));
-      --enhance-surface: radial-gradient(ellipse 95% 350px at 100% 0,
-        color-mix(in srgb,var(--enhance-tint) ${glow}%,transparent),transparent),
+      --enhance-shadow: inset 0 1px 0 light-dark(#fffc,#ffffff12), 0 2px 6px light-dark(#2125470d,#0002),
+        0 14px 42px light-dark(#2125471a,#0006);
+      --enhance-edge: color-mix(in srgb, var(--enhance-accent) 33%,var(--enhance-bg));
+      --enhance-card: linear-gradient(125deg, light-dark(
+        color-mix(in srgb,var(--enhance-accent) 4%,transparent),
+        color-mix(in srgb,var(--enhance-accent) 8%,transparent)),transparent),
+        color-mix(in srgb,light-dark(white,var(--enhance-text)) 5%,var(--enhance-bg));
+      --enhance-surface: radial-gradient(ellipse 90% 290px at 100% 0,var(--enhance-halo),transparent),
         color-mix(in srgb,var(--enhance-bg) var(--enhance-opacity),transparent);
     }
     @media(prefers-reduced-motion:reduce){${scope}{--enhance-speed:0ms}}
