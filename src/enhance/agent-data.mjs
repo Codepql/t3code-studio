@@ -1,6 +1,6 @@
 // T3 Code 0.1.14's main sidebar consumes a live thread list before applying
 // project filters or collapsing groups. Read that committed list only.
-export function readAgentActivity(sidebar, includeTopology = false) {
+export function readAgentActivity(sidebar, includeTopology = false, includeRecent = false) {
   if (!sidebar) return null;
   const marker = Object.keys(sidebar).find(key => key.startsWith('__reactFiber$'));
   let fiber = marker && sidebar[marker];
@@ -25,7 +25,7 @@ export function readAgentActivity(sidebar, includeTopology = false) {
   function summarize(threads, metadata) {
     const active = new Set(['preparing', 'starting', 'connecting', 'running']);
     const counts = { approval: 0, input: 0, active: 0, queued: 0 };
-    const rows = [];
+    const rows = [], recent = [];
     const seen = new Set();
     for (const thread of threads) {
       if (thread.archivedAt !== null || !thread.id || !thread.environmentId) continue;
@@ -35,22 +35,28 @@ export function readAgentActivity(sidebar, includeTopology = false) {
       else if (thread.hasPendingUserInput || thread.pendingSubagentRequest === 'user_input') status = 'input';
       else if (runtime === 'queued' || (latest === 'queued' && (!runtime || runtime === 'idle'))) status = 'queued';
       else if (thread.remoteWorking || active.has(runtime) || (!runtime && active.has(latest))) status = 'active';
+      else if (includeRecent && ['failed','completed'].includes(latest)) status = latest;
       else continue;
       const key = JSON.stringify([thread.environmentId, thread.id]);
       if (seen.has(key)) continue;
       seen.add(key);
-      counts[status]++;
+      if (Object.hasOwn(counts,status)) counts[status]++;
       const projectKey = thread.environmentId + ':' + thread.projectId;
       const project = metadata?.[26].get(projectKey) ?? metadata?.[25].get(projectKey)?.title;
       const environment = metadata?.[24].get(thread.environmentId);
-      rows.push({
+      const row = {
         id: thread.id,
         environmentId: thread.environmentId,
         title: typeof thread.title === 'string' && thread.title ? thread.title : '未命名会话',
         project: typeof project === 'string' && project ? project : '未分组',
         environment: typeof environment === 'string' && environment ? environment : '环境 ' + thread.environmentId,
         status,
-      });
+      };
+      if (includeRecent) {
+        const run = thread.latestRun;
+        recent.push({ ...row, run:run?.runId ?? run?.startedAt, started:Date.parse(run?.startedAt), ended:Date.parse(run?.completedAt ?? run?.endedAt) });
+      }
+      if (Object.hasOwn(counts,status)) rows.push(row);
     }
     let topology;
     if (includeTopology) {
@@ -88,6 +94,6 @@ export function readAgentActivity(sidebar, includeTopology = false) {
     const environments = metadata?.[24] instanceof Map ? [...metadata[24]]
       .filter(([id, label]) => typeof id === 'string' && id && typeof label === 'string')
       .map(([id, label]) => ({ id, label })) : [];
-    return { counts, rows, environments, ...(includeTopology ? { topology } : {}) };
+    return { counts, rows, environments, ...(includeRecent ? { recent } : {}), ...(includeTopology ? { topology } : {}) };
   }
 }

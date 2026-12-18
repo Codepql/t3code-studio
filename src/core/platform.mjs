@@ -31,7 +31,10 @@ export function detectInstallDir(explicit) {
 }
 
 export function appExecutable(installDir) {
-  if (process.platform === 'win32') return path.join(installDir, 'T3 Code (Beta).exe');
+  if (process.platform === 'win32') {
+    const beta=path.join(installDir,'T3 Code (Beta).exe');
+    return fs.existsSync(beta) ? beta : path.join(installDir,'T3 Code.exe');
+  }
   if (process.platform === 'darwin') return path.join(installDir, 'MacOS', 'T3 Code');
   return path.join(installDir, 't3code');
 }

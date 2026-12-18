@@ -50,8 +50,9 @@ try {
       });
   });
   const resources = process.argv[2] ? await readFile(process.argv[2]) : null;
+  await page.evaluate(()=>{document.documentElement.lang='zh-CN';});
   const mount = () => page.evaluate(script=>new Function('location','return '+script)(
-    {protocol:'t3code:',host:'app',pathname:'/'}),buildEnhanceExpression(resources,{}));
+    {protocol:'t3code:',host:'app',pathname:'/'}),buildEnhanceExpression(resources));
   await mount();
   await page.evaluate(()=>window.countRipples());
   const out='docs/plan/aurora/island';

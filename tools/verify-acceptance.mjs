@@ -1,3 +1,4 @@
+import { rendererParts } from '../src/enhance/index.mjs';
 // Isolated renderer acceptance checks. Uses Playwright and local Chrome; no live desktop data.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -29,7 +30,7 @@ function mount(dashboard, aggregate, appearance) {
   };
   const baseAgents = ['active', 'queued', 'approval', 'input'].map((status, i) => ({
     status, id: String(i), environmentId: 'local', environment: i === 2 ? '开发环境' : '本地',
-    project: i === 2 ? 'dashboard' : 't3code-zh-cn',
+    project: i === 2 ? 'dashboard' : 't3code-studio',
     title: ['检查历史记录的缓存读取量', '生成中文词典', '等待确认更新仪表盘的视觉设计并同步调整窄屏布局', '选择当前项目的测试目录'][i],
   })).map((row, i) => ({ ...row, id: i === 3 ? 'dup' : row.id }));
   window.topologyCount = 10;
@@ -39,7 +40,7 @@ function mount(dashboard, aggregate, appearance) {
     return {
       status, id: i === 1 ? 'dup' : 'node-' + i, environmentId,
       environment: environmentId === 'dev' ? '开发环境' : '本地',
-      project: i % 3 ? 't3code-zh-cn' : 'dashboard',
+      project: i % 3 ? 't3code-studio' : 'dashboard',
       title: i % 5 === 0 ? '同名会话标题' + i : '会话 ' + (i + 1),
       ...(i > 2 && i % 4 ? { parentId: 'node-0' } : {}),
     };
@@ -64,8 +65,8 @@ function mount(dashboard, aggregate, appearance) {
   const stream = (...rows) => ({ state: 'ready', total: rows.length, rows });
   const tasks = [{
     id: 'local', label: '本地',
-    scheduled: stream(task('每日翻译覆盖率检查', 'enabled', 'failed'), task('同步主题快照', 'enabled', 'succeeded')),
-    workflows: stream(task('桌面端预览', 'running'), task('词典构建', 'completed')),
+    scheduled: stream(task('每日构建检查', 'enabled', 'failed'), task('同步主题快照', 'enabled', 'succeeded')),
+    workflows: stream(task('桌面端预览', 'running'), task('主题构建', 'completed')),
   }];
   function insightRows(days) {
     const rows = Array.from({ length: days }, (_, i) => {
@@ -135,15 +136,8 @@ try {
     };
   });
   await page.addScriptTag({ content: `{
-    const createContextGauge = (${createContextGauge});
-    const createIsland = (${createIsland});
-    const createAgentGalaxy = (${createAgentGalaxy});
-    const createAmbientBackground = (${createAmbientBackground});
-    const createThemeLibrary = (${createThemeLibrary});
-    const createInsightReports = (${createInsightReports});
-    const showReportPoster = (${showReportPoster});
-    const createRunTracker = (${createRunTracker});
-    const islandCSS = ${JSON.stringify(islandCSS)};
+    const studioText = zh => zh;
+    ${rendererParts()}
     const appearance = (${createAppearance})(${JSON.stringify(themes)}, (${normalizeAppearance}), (${themeCSS}));
     (${mount})((${mountSessionDashboard}), (${aggregateInsights}), appearance);
   }` });
@@ -337,7 +331,7 @@ try {
   const dialog = page.locator('dialog[aria-label="脱敏海报预览"]');
   await dialog.waitFor();
   const alt = await dialog.locator('img').getAttribute('alt');
-  assert.doesNotMatch(alt, /t3code-zh-cn|dashboard|C:\\|\/Users\//);
+  assert.doesNotMatch(alt, /t3code-studio|dashboard|C:\\|\/Users\//);
   await dialog.getByRole('button', { name: '关闭预览', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
 

@@ -453,7 +453,7 @@ $words.FontSize=14
 $words.TextWrapping='Wrap'
 $cloud.Child=$words
 $speech.Child=$cloud
-$cloud.Add_MouseLeftButtonUp({ $speech.IsOpen=$false; Return-T3 })
+$cloud.Add_MouseLeftButtonUp({ $speech.IsOpen=$false; Return-T3; Send-Pet "focus-$script:seenMessage" })
 function Show-Message($blocked) {
     $msg=$script:pet.message
     if (!$msg -or $msg.until -le [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) {
@@ -610,7 +610,7 @@ function Draw-Pet($stale) {
     $ms=if ($idx -eq 4) { 75 } elseif ($idx -in 1,15) { 100 } elseif ($idx -eq 2) { 150 } else { 220 }
     $frame=[int][Math]::Floor(($now-$script:poseStart)/$ms)%8
     if ($idx -eq 15) { $frame=[int][Math]::Floor(($now-$script:peekStart)/100) }
-    if (!$opt.motion -or ![Windows.SystemParameters]::ClientAreaAnimation) { $frame=3; $ms=400 }
+    if (!$opt.motion -or ![Windows.SystemParameters]::ClientAreaAnimation) { $frame=3; $ms=750 }
     $timer.Interval=[TimeSpan]::FromMilliseconds($ms)
     if ($opt.size -lt 128) { $idx+=16 }
     $idx+=32*[int]$opt.outfit
@@ -694,7 +694,7 @@ $timer.Add_Tick({
         }
         $running = !$stale -and $script:phase -in 'active','thinking','output','command','agents'
         $animate = $running -and $script:motion -ne 'zen' -and [Windows.SystemParameters]::ClientAreaAnimation
-        $interval = if (!$animate) { 400 } elseif ($script:motion -eq 'ultra') { 60 } else { 120 }
+        $interval = if (!$animate) { 750 } elseif ($script:motion -eq 'ultra') { 60 } else { 120 }
         if ($timer.Interval.TotalMilliseconds -ne $interval) { $timer.Interval = [TimeSpan]::FromMilliseconds($interval) }
         $script:frame++
         $drawing = "$script:signalMode/$running/$animate/$stale"

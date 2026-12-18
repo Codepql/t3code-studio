@@ -1,7 +1,8 @@
+import { studioText } from '../overlay.mjs';
 // Callers provide formatted numeric fields, date coverage and anonymous daily totals only.
 export function showReportPoster(kind, fields, details = {}) {
   const turn = kind === 'turn';
-  const title = turn ? '任务战报' : details.year ? '年度回顾' : '期间回顾';
+  const title = turn ? studioText('任务战报', 'Turn report') : details.year ? studioText('年度回顾', 'Year in review') : studioText('期间回顾', 'Period review');
   const canvas = document.createElement('canvas');
   canvas.width = turn ? 1440 : 1080;
   canvas.height = turn ? 840 : 1440;
@@ -10,10 +11,10 @@ export function showReportPoster(kind, fields, details = {}) {
   const { width, height } = canvas;
   const dialog = document.createElement('dialog');
   dialog.setAttribute('data-t3code-poster', '');
-  dialog.setAttribute('aria-label', '脱敏海报预览');
+  dialog.setAttribute('aria-label', studioText('脱敏海报预览', 'Private preview'));
   dialog.style.cssText = 'box-sizing:border-box;width:min(820px,94vw);max-height:94dvh;padding:18px;border:1px solid var(--enhance-edge,#475569);border-radius:18px;background:var(--enhance-bg,#111827);color:var(--enhance-text,white);box-shadow:0 24px 90px #0006;overflow:auto';
   const header = document.createElement('h2');
-  header.textContent = '脱敏海报预览';
+  header.textContent = studioText('脱敏海报预览', 'Private preview');
   header.style.cssText = 'font:600 16px system-ui;margin:0 0 12px';
   const image = document.createElement('img');
   image.alt = ['T3 Code', title, details.note, ...fields.map(pair => pair.join(' '))].filter(Boolean).join('，');
@@ -21,12 +22,12 @@ export function showReportPoster(kind, fields, details = {}) {
   const actions = document.createElement('div');
   actions.style.cssText = 'display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:8px';
   const palette = document.createElement('select');
-  palette.setAttribute('aria-label','海报配色');
-  palette.append(new Option('当前主题', 'theme'), new Option('高对比 · 黑金', 'contrast'));
+  palette.setAttribute('aria-label',studioText('海报配色', 'Poster palette'));
+  palette.append(new Option(studioText('当前主题', 'Current theme'), 'theme'), new Option(studioText('高对比 · 黑金', 'High contrast · Gold'), 'contrast'));
   palette.style.marginInlineEnd = 'auto';
   const close = document.createElement('button');
   close.type = 'button';
-  close.textContent = '关闭预览';
+  close.textContent = studioText('关闭预览', 'Close preview');
   close.onclick = () => dialog.close();
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
@@ -111,12 +112,12 @@ export function showReportPoster(kind, fields, details = {}) {
     text('T3  /  CODE',76,94,30,240,accent,700);
     text(title,edge,94,30,560,ink,600,'right');
     line(76,132,edge,132,muted);
-    const hero = fields.find(([label]) => label === (turn ? '输出 Token' : '累计 Token')) ?? fields[0];
-    text(hero?.[0] ?? '用量未上报',76,turn ? 253 : 254,34,500,muted,500);
+    const hero = fields.find(([label]) => label === (turn ? studioText('输出 Token', 'Output tokens') : studioText('累计 Token', 'Tokens'))) ?? fields[0];
+    text(hero?.[0] ?? studioText('用量未上报', 'No usage data'),76,turn ? 253 : 254,34,500,muted,500);
     text(hero?.[1] ?? '—',70,turn ? 426 : 400,turn ? 166 : 128,turn ? 786 : 560);
     if (turn) {
-      const hit = fields.find(([label]) => label === '缓存命中率');
-      ring(1128,360,156,details.hit,'缓存命中率',hit?.[1] ?? '—');
+      const hit = fields.find(([label]) => label === studioText('缓存命中率', 'Cache hit rate'));
+      ring(1128,360,156,details.hit,studioText('缓存命中率', 'Cache hit rate'),hit?.[1] ?? '—');
       const rest = fields.filter(pair => pair !== hero && pair !== hit);
       line(76,580,edge,580,muted);
       rest.forEach(([label,value],i) => {
@@ -132,18 +133,18 @@ export function showReportPoster(kind, fields, details = {}) {
       const values = Object.fromEntries(fields);
       const days = details.days;
       const known = days.filter(value => value != null);
-      ring(832,344,126,known.length / days.length,'日期覆盖',known.length + '/' + days.length);
-      text(values['统计期间'],76,494,32,924,accent);
+      ring(832,344,126,known.length / days.length,studioText('日期覆盖', 'Coverage'),known.length + '/' + days.length);
+      text(values[studioText('统计期间', 'Period')],76,494,32,924,accent);
       line(76,552,edge,552,muted);
-      text('每日 Token',76,626,32,400);
-      text('空心为未上报  ·  灰点为零',edge,626,22,490,muted,500,'right');
+      text(studioText('每日 Token', 'Daily tokens'),76,626,32,400);
+      text(studioText('空心为未上报  ·  灰点为零', 'Hollow: missing · Grey: zero'),edge,626,22,490,muted,500,'right');
       const offset = (new Date(details.start + 'T00:00:00Z').getUTCDay()+6)%7;
       const columns = Math.ceil((offset + days.length)/7);
       const step = Math.min(38, 920/columns);
       const peak = Math.max(...known);
       const compact = columns <= 7;
       if (compact) {
-        text('单日最高 Token',76,770,26,380,muted,500);
+        text(studioText('单日最高 Token', 'Peak daily tokens'),76,770,26,380,muted,500);
         text(peak.toLocaleString('zh-CN'),76,854,65,445);
         line(560,694,560,906,muted);
       }
@@ -165,12 +166,12 @@ export function showReportPoster(kind, fields, details = {}) {
         }
       });
       line(76,972,edge,972,muted);
-      ['有活动的日期','宿主使用记录'].forEach((label,i) => {
+      [studioText('有活动的日期', 'Active days'),studioText('宿主使用记录', 'Usage records')].forEach((label,i) => {
         const x = 76 + i*475;
         text(label,x,1045,28,415,muted,500);
         text(values[label],x,1137,76,415);
       });
-      if (values['期间成就']) text(values['期间成就'],76,1278,64,928,secondary);
+      if (values[studioText('期间成就', 'Highlights')]) text(values[studioText('期间成就', 'Highlights')],76,1278,64,928,secondary);
     }
     text(details.note,76,height-44,23,width-400,muted,500);
     text('LOCAL  /  T3',edge,height-44,22,200,accent,700,'right');
@@ -180,14 +181,14 @@ export function showReportPoster(kind, fields, details = {}) {
   if (typeof window.showSaveFilePicker === 'function') {
     const save = document.createElement('button');
     save.type = 'button';
-    save.textContent = '保存 PNG';
+    save.textContent = studioText('保存 PNG', 'Save PNG');
     save.onclick = async () => {
       palette.disabled = save.disabled = true;
       status.textContent = '';
       try {
         const file = await window.showSaveFilePicker({
           suggestedName: kind === 'turn' ? 't3code-task-report.png' : 't3code-usage-review.png',
-          types: [{ description:'PNG 图片', accept:{'image/png':['.png']} }],
+          types: [{ description:studioText('PNG 图片', 'PNG image'), accept:{'image/png':['.png']} }],
         });
         if (!dialog.open) return;
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
@@ -196,16 +197,16 @@ export function showReportPoster(kind, fields, details = {}) {
         const stream = await file.createWritable();
         try { await stream.write(blob); await stream.close(); }
         catch (error) { await stream.abort().catch(() => {}); throw error; }
-        status.textContent = 'PNG 已保存。';
+        status.textContent = studioText('PNG 已保存。', 'PNG saved.');
       } catch (error) {
         if (error?.name === 'AbortError') return;
-        status.textContent = '保存未完成。可右键预览图片，选择另存为。';
+        status.textContent = studioText('保存未完成。可右键预览图片，选择另存为。', 'Save failed. Right-click to save the preview.');
       } finally {
         palette.disabled = save.disabled = false;
       }
     };
     actions.insertBefore(save, close);
-  } else status.textContent = '右键预览图片，选择另存为。';
+  } else status.textContent = studioText('右键预览图片，选择另存为。', 'Right-click the preview to save.');
   for (const control of actions.children) {
     control.style.cssText += ';font:500 13px system-ui;color:inherit;background:var(--enhance-bg,#111827);border:1px solid var(--enhance-edge,#475569);padding:7px 12px;border-radius:9px;cursor:pointer';
     if (control.tagName === 'BUTTON' && control !== close) {
@@ -229,16 +230,16 @@ export function createTurnReport(usage, showPoster, animate = true) {
   const hit = usage.input > 0 && usage.cached != null && usage.cached <= usage.input
     ? new Intl.NumberFormat('zh-CN', { style:'percent', maximumFractionDigits:1 }).format(usage.cached / usage.input) : null;
   const values = [
-    ['输入 Token', usage.input], ['输出 Token', usage.output], ['缓存读取 Token', usage.cached],
+    [studioText('输入 Token', 'Input tokens'), usage.input], [studioText('输出 Token', 'Output tokens'), usage.output], [studioText('缓存读取 Token', 'Cached tokens'), usage.cached],
   ].filter(([, value]) => value != null).map(([label, value]) => [label, number.format(value), value]);
-  if (hit != null) values.push(['缓存命中率', hit]);
-  if (usage.duration != null) values.push(['轮次耗时', number.format(Math.floor(usage.duration / 1000)) + ' 秒']);
+  if (hit != null) values.push([studioText('缓存命中率', 'Cache hit rate'), hit]);
+  if (usage.duration != null) values.push([studioText('轮次耗时', 'Duration'), number.format(Math.floor(usage.duration / 1000)) + studioText(' 秒', ' s')]);
   const work = usage.work;
-  if (work?.files) values.push(['涉及文件',number.format(work.files),work.files]);
+  if (work?.files) values.push([studioText('涉及文件', 'Files'),number.format(work.files),work.files]);
   if (work?.added != null && work.removed != null) {
-    values.push(['累计增删行','+' + number.format(work.added) + ' / −' + number.format(work.removed)]);
+    values.push([studioText('累计增删行', 'Lines changed'),'+' + number.format(work.added) + ' / −' + number.format(work.removed)]);
   }
-  if (work?.agents) values.push(['已完成子智能体',number.format(work.agents),work.agents]);
+  if (work?.agents) values.push([studioText('已完成子智能体', 'Completed agents'),number.format(work.agents),work.agents]);
   const make = (tag, text) => {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
@@ -246,7 +247,7 @@ export function createTurnReport(usage, showPoster, animate = true) {
   };
   const report = make('details');
   report.className = 't3e-turn-report';
-  const header = make('summary', '✓ 任务战报' + (usage.partial ? ' · 部分上报' : ''));
+  const header = make('summary', studioText('✓ 任务战报', '✓ Turn report') + (usage.partial ? studioText(' · 部分上报', ' · Partial') : ''));
   const body = make('div');
   body.className = 't3e-report-body';
   const grid = make('dl');
@@ -259,15 +260,15 @@ export function createTurnReport(usage, showPoster, animate = true) {
     item.append(make('dt',label),count);
     grid.append(item);
   }
-  const exportButton = make('button','预览脱敏 PNG');
+  const exportButton = make('button',studioText('预览脱敏 PNG', 'Preview PNG'));
   exportButton.type = 'button';
   exportButton.onclick = () => showPoster('turn', values.map(([label,value]) => [label,value]), {
     hit: hit == null ? null : usage.cached / usage.input,
-    note: (usage.partial ? '主智能体 · 部分上报' : '主智能体 · 单轮用量') +
-      (work ? ' · 工作统计仅含已加载的完成记录' : ''),
+    note: (usage.partial ? studioText('主智能体 · 部分上报', 'Primary agent · Partial') : studioText('主智能体 · 单轮用量', 'Primary agent · Turn usage')) +
+      (work ? studioText(' · 工作统计仅含已加载的完成记录', ' · Loaded work only') : ''),
   });
   body.append(grid);
-  if (work) body.append(make('small','工作统计仅含本轮已加载的完成记录。增删行按操作累计，可能包含重复编辑。'));
+  if (work) body.append(make('small',studioText('工作统计仅含本轮已加载的完成记录。增删行按操作累计，可能包含重复编辑。', 'Only completed items in this turn are counted. Repeated edits may be included.')));
   body.append(exportButton);
   report.append(header, body);
   let counterFrame;
@@ -299,20 +300,20 @@ export function createTurnReport(usage, showPoster, animate = true) {
 
 export function createInsightReports(make, integer, showPoster, motion = () => true) {
   let metric = 'totalTokens', page = 0, activeDay, previousRange;
-  const metrics = { totalTokens:'Token', records:'使用记录' };
+  const metrics = { totalTokens:'Token', records:studioText('使用记录', 'Records') };
   return function renderReports(summary, periodKind) {
     const card = make('section', '', 'bento-card usage-report');
     const yearly = ['year','last-year'].includes(periodKind);
-    const title = make('strong', yearly ? '年度活动热力图' : periodKind === 'month' ? '本月活动热力图' : '近 30 天活动热力图');
+    const title = make('strong', yearly ? studioText('年度活动热力图', 'Annual heatmap') : periodKind === 'month' ? studioText('本月活动热力图', 'Monthly heatmap') : studioText('近 30 天活动热力图', '30-day heatmap'));
     const options = make('div', '', 'galaxy-toolbar');
     options.setAttribute('role','group');
-    options.setAttribute('aria-label','热力图指标');
+    options.setAttribute('aria-label',studioText('热力图指标', 'Metric'));
     const frame = make('div', '', 'heat-frame');
     const weekdays = make('div', '', 'heat-weekdays');
-    for (const day of ['一','二','三','四','五','六','日']) weekdays.append(make('span', day));
+    for (const day of [studioText('一', 'M'),studioText('二', 'T'),studioText('三', 'W'),studioText('四', 'T'),studioText('五', 'F'),studioText('六', 'S'),studioText('日', 'S')]) weekdays.append(make('span', day));
     const grid = make('div', '', 'usage-heatmap');
     grid.setAttribute('role','group');
-    grid.setAttribute('aria-label','使用日历');
+    grid.setAttribute('aria-label',studioText('使用日历', 'Calendar'));
     frame.append(weekdays,grid);
     const report = make('p', '', 'heat-detail');
     const times = summary.daily;
@@ -325,7 +326,7 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
       grid.replaceChildren();
       for (const button of options.children) button.setAttribute('aria-pressed', String(button.value === metric));
       if (!times.length) {
-        report.textContent = '没有可用的每日统计。';
+        report.textContent = studioText('没有可用的每日统计。', 'Daily data unavailable.');
         return;
       }
       const offset = (new Date(start + 'T00:00:00Z').getUTCDay() + 6) % 7;
@@ -337,7 +338,7 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
         const day = times[index];
         activeDay = day.day;
         report.textContent = day.day + ' · ' + (day.reported === false
-          ? '无返回记录'
+          ? studioText('无返回记录', 'Missing')
           : integer.format(day[metric]) + ' ' + metrics[metric]);
       }
       for (const [index, day] of times.entries()) {
@@ -347,7 +348,7 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
         cell.dataset.focusKey = 'heat-' + day.day;
         cell.dataset.level = day.reported === false ? 'missing' : day[metric] === 0 ? '0'
           : String(Math.min(4, Math.ceil(Math.sqrt(day[metric] / peak) * 4)));
-        cell.setAttribute('aria-label', day.day + ' ' + (cell.dataset.level === 'missing' ? '无返回记录' : integer.format(day[metric]) + ' ' + metrics[metric]));
+        cell.setAttribute('aria-label', day.day + ' ' + (cell.dataset.level === 'missing' ? studioText('无返回记录', 'Missing') : integer.format(day[metric]) + ' ' + metrics[metric]));
         cell.onpointerenter = () => { inspect(index); };
         cell.onclick = cell.onfocus = () => {
           for (const button of buttons) button.tabIndex = button === cell ? 0 : -1;
@@ -376,13 +377,13 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
       options.append(button);
     }
     draw();
-    const legend = make('p','空格表示未返回记录，深色表示数值较高。','footnote');
-    const period = make('p', start && end ? start + ' 至 ' + end + ' · ' + timeZone + ' · ' + gap + ' 天未返回记录' : '', 'footnote');
+    const legend = make('p',studioText('空格表示未返回记录，深色表示数值较高。', 'Blanks are missing. Darker cells indicate higher usage.'),'footnote');
+    const period = make('p', start && end ? start + studioText(' 至 ', ' to ') + end + ' · ' + timeZone + ' · ' + gap + studioText(' 天未返回记录', ' missing days') : '', 'footnote');
     card.append(title, options, frame, report, legend, period);
 
     const recap = make('section', '', 'bento-card usage-recap');
     if (!reported.length) {
-      recap.append(make('strong', '期间回顾'), make('p','有每日统计后可生成回顾。'));
+      recap.append(make('strong', studioText('期间回顾', 'Period review')), make('p',studioText('有每日统计后可生成回顾。', 'Daily data required.')));
       return [card,recap];
     }
     const range = periodKind + ':' + start + ':' + end;
@@ -397,32 +398,32 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
     const top = summary.models.find(model => model.totalTokens > 0 && model.model !== 'unknown');
     // Both the immersive view and the PNG use this snapshot. Model names stay on screen.
     const review = {
-      year: completeYear, start, range: start + ' 至 ' + end,
-      heading: completeYear ? '年度回顾' : '期间回顾',
-      cover: completeYear ? year : integer.format(reported.length) + ' 天',
+      year: completeYear, start, range: start + studioText(' 至 ', ' to ') + end,
+      heading: completeYear ? studioText('年度回顾', 'Year in review') : studioText('期间回顾', 'Period review'),
+      cover: completeYear ? year : integer.format(reported.length) + studioText(' 天', ' d'),
       tokens: integer.format(reported.reduce((sum, day) => sum + day.totalTokens, 0)),
       records: integer.format(reported.reduce((sum, day) => sum + day.records, 0)),
       active: integer.format(active),
-      achievement: active >= 20 ? '持续创作' : active >= 7 ? '渐入佳境' : active ? '开工记录' : '',
+      achievement: active >= 20 ? studioText('持续创作', 'Steady progress') : active >= 7 ? studioText('渐入佳境', 'Gaining momentum') : active ? studioText('开工记录', 'Getting started') : '',
       days: times.map(day => day.reported === false ? null : day.totalTokens),
-      note: timeZone + ' · ' + gap + ' 天未返回记录' + (summary.coverageComplete ? '' : ' · 部分覆盖'),
-      coverage: '已返回 ' + reported.length + '/' + times.length + ' 天 · ' + dates[0] + ' 至 ' + dates.at(-1),
+      note: timeZone + ' · ' + gap + studioText(' 天未返回记录', ' missing days') + (summary.coverageComplete ? '' : studioText(' · 部分覆盖', ' · Partial coverage')),
+      coverage: studioText('已返回 ', 'Reported ') + reported.length + '/' + times.length + studioText(' 天 · ', ' days · ') + dates[0] + studioText(' 至 ', ' to ') + dates.at(-1),
     };
     const fields = [
-      ['统计期间',review.range], ['累计 Token',review.tokens],
-      ['宿主使用记录',review.records], ['有活动的日期',review.active],
-      ...(review.achievement ? [['期间成就',review.achievement]] : []),
+      [studioText('统计期间', 'Period'),review.range], [studioText('累计 Token', 'Tokens'),review.tokens],
+      [studioText('宿主使用记录', 'Usage records'),review.records], [studioText('有活动的日期', 'Active days'),review.active],
+      ...(review.achievement ? [[studioText('期间成就', 'Highlights'),review.achievement]] : []),
     ];
     const slides = [
-      ['cover',completeYear ? '创作年历' : '有统计的日期',review.cover,review.coverage],
-      ['usage','累计 Token',review.tokens,'宿主使用记录 ' + review.records + ' 条，按已返回日期汇总'],
-      ['calendar','有活动的日期',review.active + ' 天','每日 Token · 空心为未上报，灰点为零'],
-      ...(top ? [['model','已知模型中 Token 用量最高',top.model,integer.format(top.totalTokens) + ' Token']] : []),
-      ...(review.achievement ? [['award','期间成就',review.achievement,'在 ' + review.active + ' 个日期留下了创作记录']] : []),
-      ['poster',review.heading + ' · 脱敏海报',review.tokens,'累计 Token · ' + review.active + ' 个活跃日'],
+      ['cover',completeYear ? studioText('创作年历', 'Annual calendar') : studioText('有统计的日期', 'Days reported'),review.cover,review.coverage],
+      ['usage',studioText('累计 Token', 'Tokens'),review.tokens,studioText('宿主使用记录 ', 'Records ') + review.records + studioText(' 条，按已返回日期汇总', ' across reported days')],
+      ['calendar',studioText('有活动的日期', 'Active days'),review.active + studioText(' 天', ' d'),studioText('每日 Token · 空心为未上报，灰点为零', 'Daily tokens · Hollow means missing, grey means zero')],
+      ...(top ? [['model',studioText('已知模型中 Token 用量最高', 'Highest token usage by known model'),top.model,integer.format(top.totalTokens) + ' Token']] : []),
+      ...(review.achievement ? [['award',studioText('期间成就', 'Highlights'),review.achievement,studioText('在 ', 'Active on ') + review.active + studioText(' 个日期留下了创作记录', ' days')]] : []),
+      ['poster',review.heading + studioText(' · 脱敏海报', ' · Private poster'),review.tokens,studioText('累计 Token · ', 'Total tokens · ') + review.active + studioText(' 个活跃日', ' active days')],
     ];
     const heading = make('strong',review.heading);
-    const open = make('button','沉浸回顾','entry');
+    const open = make('button',studioText('沉浸回顾', 'Review'),'entry');
     open.type = 'button';
     open.dataset.focusKey = 'recap-open';
     open.setAttribute('aria-haspopup','dialog');
@@ -440,9 +441,9 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
       const steps = slides.map(() => make('span'));
       rail.append(...steps);
       const nav = make('div','','galaxy-toolbar recap-nav');
-      const back = make('button','上一页','entry'), next = make('button','下一页','entry');
+      const back = make('button',studioText('上一页', 'Previous'),'entry'), next = make('button',studioText('下一页', 'Next'),'entry');
       const number = make('span','','recap-index');
-      const exportButton = make('button','预览脱敏海报','entry');
+      const exportButton = make('button',studioText('预览脱敏海报', 'Preview poster'),'entry');
       for (const [key,button] of [['back',back],['next',next],['export',exportButton]]) {
         button.type = 'button';
         button.dataset.focusKey = 'recap-' + key;
@@ -513,7 +514,7 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
       const dialog = make('dialog','','recap-dialog');
       dialog.setAttribute('aria-label',review.heading);
       const bar = make('div','','card-head');
-      const exit = make('button','退出回顾','entry');
+      const exit = make('button',studioText('退出回顾', 'Exit review'),'entry');
       exit.type = 'button';
       exit.onclick = () => dialog.close();
       bar.append(make('strong',review.heading),exit);

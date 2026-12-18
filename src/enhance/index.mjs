@@ -1,11 +1,12 @@
+import * as parts from './renderer-parts.mjs';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { appExecutable, detectInstallDir, resourcesDir } from '../core/platform.mjs';
-import { archive, settingsCatalog } from '../core/lib.mjs';
-import { mountOverlay } from './overlay.mjs';
+import { archive } from '../core/lib.mjs';
+import { mountOverlay, studioLanguage } from './overlay.mjs';
 import { themes, themeCSS } from './design/themes.mjs';
 import { createContextGauge } from './design/context-gauge.mjs';
 import { createAgentGalaxy } from './design/agent-galaxy.mjs';
@@ -31,7 +32,6 @@ import { mountReplyUsage } from './turn-view.mjs';
 import { readAgentActivity } from './agent-data.mjs';
 import { createTaskBoard, readTaskRows } from './task-data.mjs';
 import { aggregateInsights, createInsightsBoard, readUsageSummary } from './insights-data.mjs';
-import { providerSettingsText } from './provider-text.mjs';
 
 const overlayKey = 't3code-enhance-overlay';
 export const packageVersion = createRequire(import.meta.url)('../../package.json').version;
@@ -69,41 +69,10 @@ function evaluate(socket, expression) {
   });
 }
 
-export function buildEnhanceExpression(resources, dictionary, updater = null) {
-  let nativeSettings = {};
-  let taskAssets = null;
-  let knownUsageBuild = false;
-  if (resources) {
-    try {
-      nativeSettings = settingsCatalog(resources);
-      const packed = archive(resources);
-      const clientAssets = packed.entries.filter(entry =>
-        entry.path.startsWith('apps/server/dist/client/assets/') && entry.path.endsWith('.js') && !entry.entry.unpacked && !entry.entry.link);
-      const discovered = new Set();
-      for (const entry of clientAssets) {
-        const source = packed.read(entry.path);
-        if (/\/ThreadRouteView-[A-Za-z0-9_-]+\.js$/.test(entry.path) ||
-            (source.includes('activeThreadId:') && source.includes('usage:{providerInstanceId:') &&
-             source.includes('contextWindow:'))) knownUsageBuild = true;
-        if ((source.includes('scheduledTasksLive') && source.includes('workflowsLive')) ||
-            source.includes('~effect/reactivity/AtomRegistry')) {
-          discovered.add('/assets/' + path.posix.basename(entry.path));
-        }
-      }
-      if (discovered.size) taskAssets = [...discovered];
-    } catch {
-      console.warn('无法读取当前版本的官方中文目录，将使用内置词典。');
-    }
-  }
-  const artwork = templates.map(template => {
-    const item = { ...template };
-    for (const layer of ['bg', 'hero', 'thumb']) {
-      const file = new URL('./design/art/' + item.id + '-' + layer + '.webp', import.meta.url);
-      item[layer] = 'data:image/webp;base64,' + readFileSync(file).toString('base64');
-    }
-    return item;
-  });
-  const mountViews = `(readUsage, translation) => {
+export function rendererParts(artwork = []) {
+  const bindings = Object.entries(parts).map(([name, value]) =>
+    `const ${name} = ${typeof value === 'function' ? value.toString() : JSON.stringify(value)};`).join('\n');
+  return `${bindings}
     const createContextGauge = (${createContextGauge});
     const createAgentGalaxy = (${createAgentGalaxy});
     const createAmbientBackground = (${createAmbientBackground});
@@ -123,6 +92,44 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
     const createRunTracker = (${createRunTracker});
     const createIsland = (${createIsland});
     const islandCSS = ${JSON.stringify(islandCSS)};
+  `;
+}
+
+export function buildEnhanceExpression(resources, updater = null) {
+  let taskAssets = null;
+  let knownUsageBuild = false;
+  if (resources) {
+    try {
+      const packed = archive(resources);
+      const clientAssets = packed.entries.filter(entry =>
+        entry.path.startsWith('apps/server/dist/client/assets/') && entry.path.endsWith('.js') && !entry.entry.unpacked && !entry.entry.link);
+      const discovered = new Set();
+      for (const entry of clientAssets) {
+        const source = packed.read(entry.path);
+        if (/\/ThreadRouteView-[A-Za-z0-9_-]+\.js$/.test(entry.path) ||
+            (source.includes('activeThreadId:') && source.includes('usage:{providerInstanceId:') &&
+             source.includes('contextWindow:'))) knownUsageBuild = true;
+        if ((source.includes('scheduledTasksLive') && source.includes('workflowsLive')) ||
+            source.includes('~effect/reactivity/AtomRegistry')) {
+          discovered.add('/assets/' + path.posix.basename(entry.path));
+        }
+      }
+      if (discovered.size) taskAssets = [...discovered];
+    } catch {
+      console.warn('无法识别宿主数据模块，将降级显示。');
+    }
+  }
+  const artwork = templates.map(template => {
+    const item = { ...template };
+    for (const layer of ['bg', 'hero', 'thumb']) {
+      const file = new URL('./design/art/' + item.id + '-' + layer + '.webp', import.meta.url);
+      item[layer] = 'data:image/webp;base64,' + readFileSync(file).toString('base64');
+    }
+    return item;
+  });
+  const mountViews = `(readUsage, locale) => {
+    const studioText = (zh, en) => locale.lang === 'en' ? en : zh;
+    ${rendererParts(artwork)}
     const assets = ${JSON.stringify(taskAssets)};
     let sharedClient;
     const loadClient = () => sharedClient ??= (async () => {
@@ -138,8 +145,8 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
     const taskBoard = assets ? (${createTaskBoard})(loadClient, (${readTaskRows})) : null;
     const insightsBoard = assets ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
     const appearance = (${createAppearance})(${JSON.stringify(themes)}, (${normalizeAppearance}), (${themeCSS}));
-    const disposeDashboard = (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, translation, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)}, appearance);
-    const disposeReplies = (${mountReplyUsage})((element, cache) => (${readReplyUsage})(element, row => {
+    const disposeDashboard = locale.guard("dashboard", () => (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, locale, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)}, appearance));
+    const disposeReplies = locale.guard("replies", () => (${mountReplyUsage})((element, cache) => (${readReplyUsage})(element, row => {
       const usage = (${readCompletedTurn})(row);
       if (!usage) return null;
       const turn = row.projectedItem.providerTurn;
@@ -149,24 +156,23 @@ export function buildEnhanceExpression(resources, dictionary, updater = null) {
       if (!cache.has(rows)) cache.set(rows, (${indexTurnWork})(rows));
       return cache.get(rows).get(row);
     }), usage => createTurnReport(usage, showReportPoster,
-      appearance.value.motion !== 'zen' && appearance.value.effects?.celebration !== false));
-    return () => { disposeReplies(); disposeDashboard(); appearance.dispose(); };
+      appearance.value.motion !== 'zen' && appearance.value.effects?.celebration !== false), locale.guard));
+    return () => { for (const cleanup of [disposeReplies, disposeDashboard, () => appearance.dispose()]) locale.guard("dispose", () => cleanup?.()); };
   }`;
   const readUsage = `(form, history, observe, monitor) => (${readSessionUsage})(form, history
     ? (rows, threadId) => (${readTurnHistory})(rows, threadId, (${readCompletedTurn}))
     : undefined, observe, monitor ? (${readCompletedTurn}) : null)`;
-  return `(${mountOverlay})(${JSON.stringify(dictionary)},${JSON.stringify(nativeSettings)},(${mountViews}),(${readUsage}),(${providerSettingsText}))`;
+  return `(${mountOverlay})((${mountViews}),(${readUsage}),(${studioLanguage}))`;
 }
 
 export async function launchEnhance(explicitInstallDir) {
   if (typeof WebSocket !== 'function') throw Error('桌面增强需要 Node.js 22 或更新版本。');
   const installDir = detectInstallDir(explicitInstallDir);
   if (!installDir) throw Error('未找到 T3 Code，请使用 --install-dir 指定安装目录。');
-  const dictionary = JSON.parse(await readFile(new URL('../../data/zh-CN.json', import.meta.url), 'utf8'));
   let resources = null;
   try { resources = await readFile(path.join(resourcesDir(installDir), 'server.asar')); } catch { /* fallback */ }
   const isMounted = `window[${JSON.stringify(overlayKey)}]?.isConnected() === true`;
-  const mount = buildEnhanceExpression(resources, dictionary);
+  const mount = buildEnhanceExpression(resources);
   const app = spawn(appExecutable(installDir), ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0'], {
     stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -200,7 +206,7 @@ export async function launchEnhance(explicitInstallDir) {
             }
             const mounted = await evaluate(socket, isMounted) || await evaluate(socket, mount);
             if (mounted && !announced) {
-              console.log('状态条已挂载。按 Ctrl+C 可移除状态条并撤销运行时汉化。');
+              console.log('状态条已挂载。按 Ctrl+C 可移除状态条。');
               announced = true;
             }
           }

@@ -41,3 +41,14 @@ test('an empty recognized sidebar differs from an unsupported renderer', () => {
   assert.deepEqual(empty.environments, [{ id: 'local', label: '本机' }, { id: 'remote', label: '远程' }]);
   assert.equal(readAgentActivity({}), null);
 });
+
+test('recent results can be filtered without increasing live counts', () => {
+  const result=readAgentActivity(sidebar([
+    thread('a',{latestRun:{status:'completed'}}),
+    thread('b',{latestRun:{status:'failed'}}),
+    thread('c',{hasPendingApprovals:true}),
+  ]),false,true);
+  assert.deepEqual(result.recent.map(row=>row.status),['completed','failed','approval']);
+  assert.deepEqual(result.rows.map(row=>row.id),['c']);
+  assert.equal(result.counts.approval,1);
+});

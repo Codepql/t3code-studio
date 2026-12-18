@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
-const help = `T3 Code 简体中文补丁\n\n用法：t3code-zh-cn <命令> [选项]\n也可运行：npx t3code-zh-cn@latest <命令> [选项]\n\n命令：\n  apply      一键汉化（自动备份原始资源）\n  restore    一键恢复英文\n  upgrade    一键更新汉化（使用当前工具内的词典，不下载新包）\n  status     查看当前资源和安装状态（默认命令）\n  check      只读检查兼容性，不修改文件\n  enhance    启动桌面增强与即时汉化（Node.js 22+）\n\n选项：\n  --install-dir <目录>  指定 T3 Code 安装目录\n  --data-dir <目录>     指定备份和状态目录（默认用户 .t3/localization/zh-CN）\n  --help, -h           显示帮助\n\n请先退出 T3 Code，再执行 apply、restore 或 upgrade。\n获取最新补丁并更新：npx t3code-zh-cn@latest upgrade\n`;
+const help = `T3 Code Studio\n\n用法：t3code-studio <命令> [选项]\n也可运行：npx t3code-studio@latest <命令> [选项]\n\n命令：\n  apply      安装增强（自动备份原始资源）\n  restore    恢复原版\n  upgrade    一键更新增强\n  status     查看当前资源和安装状态（默认命令）\n  check      只读检查兼容性，不修改文件\n  enhance    启动桌面增强（Node.js 22+）\n\n选项：\n  --install-dir <目录>  指定 T3 Code 安装目录\n  --data-dir <目录>     指定备份和状态目录（默认用户 .t3/studio）\n  --help, -h           显示帮助\n\n请先退出 T3 Code，再执行 apply、restore 或 upgrade。\n获取最新补丁并更新：npx t3code-studio@latest upgrade\n`;
 const command = args[0] || 'status';
 if (args.includes('--help') || args.includes('-h')) { console.log(help); process.exit(0); }
 if (!['apply', 'restore', 'upgrade', 'status', 'check', 'enhance'].includes(command)) { console.error('未知命令：' + command + '\n\n' + help); process.exit(2); }
@@ -27,7 +27,7 @@ if (command === 'enhance') {
     process.exitCode = 1;
   }
 } else {
-  const defaultData = path.join(os.homedir(), '.t3', 'localization', 'zh-CN');
+  const defaultData = path.join(os.homedir(), '.t3', 'studio');
   process.env.T3ZH_DATA_DIR = path.resolve(options.get('--data-dir') || process.env.T3ZH_DATA_DIR || defaultData);
   process.env.T3ZH_CLI = '1';
   if (installDir) process.env.T3ZH_INSTALL_DIR = path.resolve(installDir);

@@ -74,7 +74,7 @@ export function createAmbientBackground() {
     const showImage = mode === 'wallpaper' && !!blob;
     host.hidden = !mode || settings.motion === 'zen' || (mode === 'wallpaper' && !blob);
     host.toggleAttribute('data-unmasked', settings.backgroundMask === false);
-    host.toggleAttribute('data-paused', document.hidden || settings.backgroundPaused === true);
+    host.toggleAttribute('data-paused', document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches || settings.backgroundPaused === true);
     host.toggleAttribute('data-working', working && settings.effects?.flow !== false && !settings.backgroundPaused);
     host.style.setProperty('--strength', String((settings.backgroundStrength ?? 16) / 100));
     layer.dataset.mode = mode ?? '';

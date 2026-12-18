@@ -1,3 +1,4 @@
+import { studioText } from '../overlay.mjs';
 // Created once per dashboard. Keep the orbit alive across data refreshes.
 export function createContextGauge() {
   const svg = (name, attributes) => {
@@ -34,12 +35,12 @@ export function createContextGauge() {
   return (value, tone, compact, percent, integer) => {
     const rate = value.contextRate;
     const known = rate != null && value.max > 0;
-    label.textContent = known ? '上下文占用' : '上下文已用';
+    label.textContent = known ? studioText('上下文占用', 'Context usage') : studioText('上下文已用', 'Used');
     number.textContent = known ? percent.format(value.used / value.max) : value.used == null ? '—' : compact.format(value.used);
     // Reattaching on a state change must not jump back to the initial angle.
     face.querySelector('.orbit').style.animationDelay = -(performance.now() % 32000) + 'ms';
     caption.textContent = known ? compact.format(value.used) + ' / ' + compact.format(value.max)
-      : value.used == null ? '暂无数据' : 'Tokens';
+      : value.used == null ? studioText('暂无数据', 'Unavailable') : 'Tokens';
     gauge.title = value.used == null ? '' : integer.format(value.used) + (known ? ' / ' + integer.format(value.max) : '') + ' Tokens';
     gauge.dataset.tone = tone;
     arc.setAttribute('stroke-dasharray', (known ? Math.min(100, rate * 100) : 0) + ' 100');

@@ -29,7 +29,7 @@ export function createInsightsBoard(loadClient, readSummary) {
     for (const unsubscribe of record.cleanup) unsubscribe();
   }
   function setEnvironments(environments, days = 7, now = new Date()) {
-    const span = [30, 'month', 'year', 'last-year'].includes(days) ? days : 7;
+    const span = [1, 30, 'month', 'year', 'last-year'].includes(days) ? days : 7;
     const window = recentWindow(span, now);
     const windowKey = window.sinceDay + ':' + window.untilDay;
     const desired = new Set(environments.map(entry => entry.id));
@@ -115,6 +115,7 @@ export function readUsageSummary(result, expectedDays = []) {
       cacheSavingsUsd: num(bucket.cacheSavingsUsd),
       records: num(bucket.records),
       sessions: num(bucket.sessions),
+      missing: ['sessions','costUsd','cacheSavingsUsd'].filter(key => !Number.isFinite(bucket[key]) || bucket[key]<0),
     });
   }
   return { state: 'ready', days: expectedDays, rows };

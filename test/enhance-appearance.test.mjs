@@ -17,7 +17,7 @@ test('appearance migrates unversioned preferences and rejects unknown fields and
 test('appearance persists, resets independently and cleans up cross-window synchronization', () => {
   const env = new EventTarget();
   const styles = new Set();
-  const records = new Map([['t3code-enhance:usage-collapsed','true'], ['t3code-enhance:translate-ui','1']]);
+  const records = new Map([['t3code-enhance:usage-collapsed','true'], ['t3code-enhance:language','en']]);
   env.document = {
     createElement: () => ({ remove() { styles.delete(this); } }),
     head: { append: style => styles.add(style) },
@@ -46,7 +46,7 @@ test('appearance persists, resets independently and cleans up cross-window synch
   second.save(null);
   assert.equal(notifications, 1);
   assert.equal(records.get('t3code-enhance:usage-collapsed'), 'true');
-  assert.equal(records.get('t3code-enhance:translate-ui'), '1');
+  assert.equal(records.get('t3code-enhance:language'), 'en');
   second.dispose();
   changed();
   assert.equal(styles.size, 0);
@@ -63,7 +63,7 @@ test('appearance migrates legacy preferences in place without touching unrelated
   const records = new Map([
     [key, JSON.stringify({ theme: 'glacier', mode: 'dark', legacy: true })],
     ['t3code-enhance:usage-collapsed', 'true'],
-    ['t3code-enhance:translate-ui', '1'],
+    ['t3code-enhance:language', 'en'],
   ]);
   const env = new EventTarget();
   env.document = { createElement: () => ({ remove() {} }), head: { append() {} } };
@@ -72,7 +72,7 @@ test('appearance migrates legacy preferences in place without touching unrelated
   assert.deepEqual(app.value, { version: 1, theme: 'glacier', mode: 'dark' });
   assert.deepEqual(JSON.parse(records.get(key)), app.value);
   assert.equal(records.get('t3code-enhance:usage-collapsed'), 'true');
-  assert.equal(records.get('t3code-enhance:translate-ui'), '1');
+  assert.equal(records.get('t3code-enhance:language'), 'en');
   app.dispose();
   records.set(key, '{broken');
   const fallback = createAppearance(themes, normalizeAppearance, themeCSS, env);
@@ -82,7 +82,7 @@ test('appearance migrates legacy preferences in place without touching unrelated
 });
 
 test('all themes ship in a syntactically complete injected script with legible foregrounds', () => {
-  const script = buildEnhanceExpression(null, {});
+  const script = buildEnhanceExpression(null);
   assert.doesNotThrow(() => new Function(script));
   function luminance(hex) {
     return hex.slice(1).match(/../g).reduce((sum, part, i) => {

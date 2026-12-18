@@ -15,7 +15,17 @@ export function createThemeLibrary(appearance, env = window) {
         entry.version !== 1 || typeof entry.name !== 'string' || !entry.name.trim() || entry.name.length > 48 ||
         /[\u0000-\u001f\u007f]/.test(entry.name) || !plain(entry.appearance)) throw Error('无效的主题文件');
     const options = entry.appearance;
+    if (options.workspace) {
+      const space=options.workspace;
+      const allowed=['version','template','enabled','color','layout','effect','speed','strength','primary','accent','ink',
+        'keepBackground','motion','layers','title','subtitle','placeholder','shortcuts','cards'];
+      if(!plain(space)||Object.keys(space).some(key=>!allowed.includes(key))||
+          !appearance.normalize(options).workspace || (space.shortcuts && (!Array.isArray(space.shortcuts)||space.shortcuts.length>6||
+          space.shortcuts.some(card=>!plain(card)||typeof card.prompt!=='string'||card.prompt.length>2000))))
+        throw Error('无效的工作空间配置');
+    }
     for (const [key, value] of Object.entries(options)) {
+      if (key === 'workspace' && options.workspace) continue;
       if (key === 'version' && value === 1) continue;
       if (Object.hasOwn(enums,key) && enums[key].includes(value)) continue;
       if (Object.hasOwn(ranges,key) && Number.isInteger(value) && value >= ranges[key][0] && value <= ranges[key][1]) continue;
@@ -25,11 +35,22 @@ export function createThemeLibrary(appearance, env = window) {
           Object.entries(value).every(([name, state]) => effects.has(name) && typeof state === 'boolean')) continue;
       throw Error('主题文件含有不支持的外观字段');
     }
-    return { version: 1, name: entry.name.trim(), appearance: appearance.normalize(options) };
+    const result=appearance.normalize(options);
+    if(result.workspace){
+      const {bg,hero,custom,copies,nickname,signature,bgView,heroView,...safe}=result.workspace;
+      result.workspace=safe;
+    }
+    return { version: 1, name: entry.name.trim(), appearance: result };
   }
-  function portable(name, value) {
+  function portable(name, value, shareWorkspace=false) {
     // Local workspace copy and prompts do not belong in legacy portable themes.
     const { background, workspace, ...rest } = value;
+    if(shareWorkspace && workspace){
+      const {bg,hero,custom,copies,nickname,signature,bgView,heroView,...safe}=workspace;
+      const privatePath=/(?:[a-z]:[\\/]|file:|\\\\|(?:^|\s)\/|~\/)/i;
+      rest.workspace=JSON.parse(JSON.stringify(safe,(_,v)=>typeof v==='string'&&privatePath.test(v)?'':v));
+      if(privatePath.test(name))name='Studio';
+    }
     if (background && background !== 'wallpaper') rest.background = background;
     return parse({ version:1, name, appearance:rest });
   }
@@ -51,7 +72,7 @@ export function createThemeLibrary(appearance, env = window) {
   }
   return {
     parseFile: async file => {
-      if (!file || file.size < 2 || file.size > 16384) throw Error('请选择 16 KB 以内的主题 JSON');
+      if (!file || file.size < 2 || file.size > 98304) throw Error('请选择 96 KB 以内的主题 JSON');
       return parse(JSON.parse(await file.text()));
     },
     portable,

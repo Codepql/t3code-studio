@@ -1,21 +1,21 @@
 {
-  "name": "t3code-zh-cn",
-  "version": "0.2.2",
-  "description": "T3 Code 简体中文本地化补丁与命令行工具",
+  "name": "t3code-studio",
+  "version": "0.2.3",
+  "description": "T3 Code Studio · 双语工作空间、AI 状态提醒与用量驾驶舱",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Codepql/t3code-zh-cn.git"
+    "url": "git+https://github.com/Codepql/t3code-studio.git"
   },
-  "homepage": "https://github.com/Codepql/t3code-zh-cn#readme",
+  "homepage": "https://github.com/Codepql/t3code-studio#readme",
   "bugs": {
-    "url": "https://github.com/Codepql/t3code-zh-cn/issues"
+    "url": "https://github.com/Codepql/t3code-studio/issues"
   },
   "type": "module",
   "bin": {
-    "t3code-zh-cn": "bin/t3code-zh-CN.mjs"
+    "t3code-studio": "bin/t3code-studio.mjs"
   },
   "scripts": {
-    "check": "node --check src/core/patch.mjs && node --check src/core/lib.mjs && node --check src/core/platform.mjs && node --check src/enhance/session-run.mjs && node --check src/enhance/design/ambient-background.mjs && node --check src/enhance/preferences/theme-library.mjs && node --check src/enhance/design/reports.mjs && node --check src/enhance/design/agent-galaxy.mjs && node --check src/enhance/design/island.mjs && node --check src/enhance/design/context-gauge.mjs && node --check src/enhance/design/themes.mjs && node --check src/enhance/preferences/appearance.mjs && node --check src/enhance/index.mjs && node --check src/enhance/overlay.mjs && node --check src/enhance/session-data.mjs && node --check src/enhance/session-view.mjs && node --check src/enhance/turn-data.mjs && node --check src/enhance/turn-view.mjs && node --check src/enhance/agent-data.mjs && node --check src/enhance/task-data.mjs && node --check src/enhance/insights-data.mjs && node --check src/enhance/provider-text.mjs && node --check bin/t3code-zh-CN.mjs && node --check tools/build-dict.mjs && node --check tools/verify-acceptance.mjs && node --check tools/verify-dashboard.mjs && node --check tools/verify-island.mjs && node --check tools/verify-themes.mjs",
+    "check": "node tools/check.mjs",
     "test": "node --test",
     "pack:check": "npm pack --dry-run",
     "prepublishOnly": "npm run check && npm test"
@@ -23,12 +23,6 @@
   "files": [
     "bin/",
     "src/",
-    "data/zh-CN.json",
-    "data/context-translations.json",
-    "data/display-maps.json",
-    "data/formatter-labels.json",
-    "data/literal-overrides.json",
-    "vendor/",
     "LICENSE",
     "NOTICE.md",
     "README.md"
@@ -43,9 +37,9 @@
   },
   "keywords": [
     "t3-code",
-    "localization",
-    "中文",
-    "i18n",
-    "npm"
+    "studio",
+    "dashboard",
+    "themes",
+    "desktop-pet"
   ]
 }

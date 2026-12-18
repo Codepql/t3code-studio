@@ -21,7 +21,7 @@ function makeEnv(initial = new Map()) {
 test('theme library rejects unsupported files and keeps only portable appearance fields', async () => {
   const env = makeEnv();
   const library = createThemeLibrary(appearance, env);
-  await assert.rejects(library.parseFile({ size: 1, text: async () => '{}' }), /16 KB/);
+  await assert.rejects(library.parseFile({ size: 1, text: async () => '{}' }), /96 KB/);
   await assert.rejects(library.parseFile({ size: 20, text: async () => JSON.stringify({
     version: 1, name: 'x', appearance: { background: 'wallpaper' },
   }) }), /不支持/);
@@ -60,4 +60,18 @@ test('theme library drops bad saved entries, rewrites the sanitized list and rep
   env.localStorage.setItem = () => { throw Error('QuotaExceededError'); };
   assert.throws(() => library.save({ version: 1, name: '新主题', appearance: {} }), /本地主题库不可用/);
   assert.throws(() => library.remove('保留'), /本地主题库不可用/);
+});
+
+test('explicit workspace sharing strips personal fields and absolute paths', async () => {
+  const lib=createThemeLibrary(appearance,makeEnv());
+  const value=appearance.normalize({workspace:{
+    version:1,template:'galaxy',nickname:'private',title:'My sky',
+    shortcuts:[{title:'Notes',prompt:'open /Users/private/note'}],
+  }});
+  const portable=lib.portable('Sky',value,true);
+  const text=JSON.stringify(portable);
+  assert.doesNotMatch(text,/private/);
+  const entry=await lib.parseFile({size:text.length,text:async()=>text});
+  assert.equal(entry.appearance.workspace.title,'My sky');
+  assert.equal(entry.appearance.workspace.shortcuts[0].prompt,'');
 });

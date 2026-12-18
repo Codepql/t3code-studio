@@ -122,6 +122,10 @@ test('createInsightsBoard subscribes to usageSummary, switches 7d/30d, and unsub
   assert.equal(capturedInput.sinceDay, '2026-11-09');
   assert.equal(capturedInput.untilDay, '2026-12-08');
 
+  board.setEnvironments([{ id: 'local', label: 'Local' }], 1, now);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(capturedInput.sinceDay, '2026-12-08');
+  assert.equal(capturedInput.untilDay, '2026-12-08');
   board.dispose();
-  assert.equal(unsubscribed, 2);
+  assert.equal(unsubscribed, 3);
 });

@@ -1,11 +1,12 @@
+import { studioText } from './overlay.mjs';
 // Consume only the committed composer's matching thread and its scoped timeline.
 // Do not retain a React node, timeline content, or global agent count between samples.
 export function createRunTracker() {
   const live = new Set(['preparing', 'starting', 'connecting', 'running', 'waiting']);
   const labels = {
-    idle: '', active: '运行中', thinking: '思考中', output: '生成中', command: '执行命令',
-    agents: '协作中', approval: '等待审批', input: '等待输入', queued: '排队中',
-    completed: '已完成', failed: '运行失败', stopped: '已停止',
+    idle: '', active: studioText('运行中', 'Running'), thinking: studioText('思考中', 'Thinking'), output: studioText('生成中', 'Generating'), command: studioText('执行命令', 'Executing'),
+    agents: studioText('协作中', 'Agents'), approval: studioText('等待审批', 'Approval'), input: studioText('等待输入', 'Input needed'), queued: studioText('排队中', 'Queued'),
+    completed: studioText('已完成', 'Completed'), failed: studioText('运行失败', 'Failed'), stopped: studioText('已停止', 'Stopped'),
   };
   let previous;
   const settled = new Set();
@@ -87,6 +88,6 @@ export function createRunTracker() {
     previous = { token, phase, until, armed };
     const started = Date.parse(run?.startedAt ?? thread?.runtime?.activityStartedAt);
     const elapsed = running && Number.isFinite(started) && now >= started ? Math.floor((now - started) / 1000) : null;
-    return { key, runId, phase, label: phase === 'agents' ? count + ' 个子智能体' : labels[phase], elapsed };
+    return { key, runId, phase, label: phase === 'agents' ? count + studioText(' 个子智能体', ' agents') : labels[phase], elapsed };
   };
 }

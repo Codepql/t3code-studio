@@ -1,4 +1,5 @@
-export function mountReplyUsage(readReplyUsage, makeReport) {
+import { studioText } from './overlay.mjs';
+export function mountReplyUsage(readReplyUsage, makeReport, guard = (_, run) => run()) {
   const selector = '[data-message-role="assistant"][data-message-id]';
   const label = 'data-t3code-enhance-reply-usage';
   const styleId = 't3code-enhance-reply-usage-style';
@@ -87,15 +88,15 @@ export function mountReplyUsage(readReplyUsage, makeReport) {
       if (badge.dataset.key !== key) {
         badge.dataset.key = key;
         const nodes = [];
-        if (usage.input !== null) nodes.push(makeItem('t3e-input', '输入', usage.input));
+        if (usage.input !== null) nodes.push(makeItem('t3e-input', studioText('输入', 'Input'), usage.input));
         if (usage.cached !== null) {
-          nodes.push(makeItem('t3e-cache', '缓存', usage.cached, hitRate !== null ? '(' + percent.format(hitRate) + ')' : null));
+          nodes.push(makeItem('t3e-cache', studioText('缓存', 'Cache'), usage.cached, hitRate !== null ? '(' + percent.format(hitRate) + ')' : null));
         }
-        if (usage.output !== null) nodes.push(makeItem('t3e-output', '输出', usage.output));
+        if (usage.output !== null) nodes.push(makeItem('t3e-output', studioText('输出', 'Output'), usage.output));
         if (usage.partial) {
           const tag = document.createElement('span');
           tag.className = 't3e-tag';
-          tag.textContent = '部分上报';
+          tag.textContent = studioText('部分上报', 'Partial');
           nodes.push(tag);
         }
         badge.replaceChildren(...nodes);
@@ -110,29 +111,31 @@ export function mountReplyUsage(readReplyUsage, makeReport) {
           report.open = open;
           row.append(report);
         }
-        const pairs = [['输入', usage.input], ['缓存读取', usage.cached], ['输出', usage.output]].filter(([, count]) => count !== null);
+        const pairs = [[studioText('输入', 'Input'), usage.input], [studioText('缓存读取', 'Cache reads'), usage.cached], [studioText('输出', 'Output'), usage.output]].filter(([, count]) => count !== null);
         badge.title = pairs.map(([k, count]) => k + ' ' + exact.format(count) + ' Token').join(' · ') +
-          (hitRate !== null ? ' · 缓存命中 ' + percent.format(hitRate) : '');
+          (hitRate !== null ? studioText(' · 缓存命中 ', ' · Cache hit ') + percent.format(hitRate) : '');
       }
     }
     for (const badge of document.querySelectorAll('[' + label + '],[' + reportLabel + ']')) {
       if (!activeRows.has(badge.parentElement)) badge.remove();
     }
   }
-  update();
-  let timer = document.hidden ? null : setInterval(update, 800);
+  let timer;
+  const refresh = () => guard('reply-update', update);
   const onVisibility = () => {
-    if (document.hidden) {
-      if (timer) clearInterval(timer);
-      timer = null;
-    } else {
-      update();
-      timer ??= setInterval(update, 800);
-    }
+    clearInterval(timer);
+    if(document.hidden || !document.hasFocus())return;
+    refresh();
+    timer=setInterval(refresh, matchMedia('(prefers-reduced-motion: reduce)').matches ? 1600 : 800);
   };
+  window.addEventListener('blur',onVisibility);
+  window.addEventListener('focus',onVisibility);
   document.addEventListener('visibilitychange', onVisibility);
+  onVisibility();
   return () => {
-    if (timer) clearInterval(timer);
+    clearInterval(timer);
+    window.removeEventListener('blur',onVisibility);
+    window.removeEventListener('focus',onVisibility);
     document.removeEventListener('visibilitychange', onVisibility);
     for (const badge of document.querySelectorAll('[' + label + '],[' + reportLabel + ']')) badge.remove();
     document.getElementById(styleId)?.remove();

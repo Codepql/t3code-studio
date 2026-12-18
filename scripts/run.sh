@@ -11,9 +11,9 @@ if [ "$MODE" = enhance ]; then
     exit 1
   fi
   if [ -n "$INSTALL_DIR" ]; then
-    exec node "$REPO_ROOT/bin/t3code-zh-CN.mjs" enhance --install-dir "$INSTALL_DIR"
+    exec node "$REPO_ROOT/bin/t3code-studio.mjs" enhance --install-dir "$INSTALL_DIR"
   fi
-  exec node "$REPO_ROOT/bin/t3code-zh-CN.mjs" enhance
+  exec node "$REPO_ROOT/bin/t3code-studio.mjs" enhance
 fi
 if [ "$(uname -s)" = Darwin ]; then
   if [ -z "$INSTALL_DIR" ]; then

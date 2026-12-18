@@ -79,7 +79,7 @@ export function createIsland(make, enabled = () => true) {
     },
     finish(button, oldWidth, animate) {
       previous = next;
-      if (reduced.matches || document.hidden) return;
+      if (reduced.matches || document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const width = button.offsetWidth;
       if (!changedRun && enabled('flow') && animate && oldWidth && width && oldWidth !== width && button.animate) {
         widthMotion?.cancel();

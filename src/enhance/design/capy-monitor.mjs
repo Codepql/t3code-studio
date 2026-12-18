@@ -1,8 +1,9 @@
+import { studioText } from '../overlay.mjs';
 // Serialized into the renderer. Raw host keys never leave this closure.
 export function createCapyMonitor() {
   let owner, serial=0;
-  const labels={context:'上下文已用',five:'5 小时剩余',week:'每周剩余',model:'模型',project:'项目',
-    tokens:'本轮 Token',cache:'缓存命中率',today:'今日 Token · 当前环境',recent:'最近任务'};
+  const labels={context:studioText('上下文已用', 'Context used'),five:studioText('5 小时剩余', '5h left'),week:studioText('每周剩余', 'Week left'),model:studioText('模型', 'Model'),project:studioText('项目', 'Project'),
+    tokens:studioText('本轮 Token', 'Turn tokens'),cache:studioText('缓存命中率', 'Cache hit rate'),today:studioText('今日 Token · 当前环境', 'Today (local)'),recent:studioText('最近任务', 'Latest')};
   const ratio=v=>Number.isFinite(v)&&v>=0&&v<=1?Math.round(v*1000)/10:null;
   const safe=v=>typeof v==='string'&&/^[\p{L}\p{N} ._+()\-]{1,48}$/u.test(v)?v:null;
   function quota(windows,key,now) {
@@ -59,10 +60,10 @@ export function createCapyMonitor() {
         bar.hidden=!percent||v==null;
         bar.value=percent?v??0:0;
         line.classList.toggle('warn',key==='context'&&v>=80);
-        if(key==='context')line.firstChild.textContent=v>=80?'上下文已用 · 偏高':labels.context;
+        if(key==='context')line.firstChild.textContent=v>=80?studioText('上下文已用 · 偏高', 'High context'):labels.context;
         const due=info[key+'Reset'];
         const minutes=Math.ceil((due-Date.now())/60000);
-        reset.textContent=due&&minutes>0?'距重置 '+Math.floor(minutes/60)+' 小时 '+minutes%60+' 分':'';
+        reset.textContent=due&&minutes>0?studioText('距重置 ', 'Reset in ')+Math.floor(minutes/60)+studioText(' 小时 ', ' h ')+minutes%60+studioText(' 分', ' m'):'';
         line.tabIndex=reset.textContent?0:-1;
         line.title=reset.textContent;
       }

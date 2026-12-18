@@ -1,3 +1,4 @@
+import { studioText } from '../overlay.mjs';
 import { capyLook, tintCapy } from './capy-look.mjs';
 import { createCapyMessages } from './capy-messages.mjs';
 import { createCapyMonitor } from './capy-monitor.mjs';
@@ -6,7 +7,7 @@ export const capySheet=new URL('./capy.png',import.meta.url).href;
 export function createCapy({sheet,make,container,desktop,connect,dashboard,still,saved}) {
   const key='t3code-enhance:capy-v1';
   const sizes=[64,96,128,192,256];
-  const links={follow:'跟随主题',fixed:'固定装扮',color:'只跟随颜色',off:'关闭联动'};
+  const links={follow:studioText('跟随主题', 'Theme'),fixed:studioText('固定装扮', 'Fixed'),color:studioText('只跟随颜色', 'Color only'),off:studioText('关闭联动', 'Off')};
   const prefs={enabled:false,link:'follow',outfit:0,eggs:true,name:'卡皮 Capy',size:128,top:true,motion:true,bubble:true,
     pass:false,wheel:false,fullscreen:true,inspect:true,full:false,context:true,five:true,week:true,model:true,project:false,tokens:true,cache:true,today:false,recent:false,until:0,x:null,y:null};
   try {
@@ -25,28 +26,87 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   menu.style.cssText='font-size:12px;padding:4px';
   head.append(summary);menu.append(head);container.append(menu);
   const row=make('div','','choices');
-  const name=make('input');name.value=prefs.name;name.maxLength=18;name.setAttribute('aria-label','宠物名字');
+  const name=make('input');name.value=prefs.name;name.maxLength=18;name.setAttribute('aria-label',studioText('宠物名字', 'Name'));
   name.style.cssText='width:102px;background:transparent;color:inherit;border:1px solid currentColor;border-radius:6px';
-  const size=make('select');size.setAttribute('aria-label','宠物大小');
+  const size=make('select');size.setAttribute('aria-label',studioText('宠物大小', 'Size'));
   for(const n of sizes)size.add(new Option(n+' px',n));
   row.append(name,size);menu.append(row);
   const behavior=make('details'), switchesRow=make('div','','choices');
-  behavior.append(make('summary','交互与显示'),switchesRow);
+  behavior.append(make('summary',studioText('交互与显示', 'Interaction')),switchesRow);
   const wardrobe=make('div','','choices');
   const link=make('select'), outfit=make('select');
-  link.setAttribute('aria-label','装扮联动方式');
-  outfit.setAttribute('aria-label','固定装扮');
+  link.setAttribute('aria-label',studioText('装扮联动方式', 'Outfit sync'));
+  outfit.setAttribute('aria-label',studioText('固定装扮', 'Fixed'));
   for(const [k,v] of Object.entries(links))link.add(new Option(v,k));
-  const names=['原版 · 紫卫衣','樱花 · 春日来信','赛博 · 霓虹电流'];
+  const names=[studioText('原版 · 紫卫衣', 'Purple hoodie'),studioText('樱花 · 春日来信', 'Spring'),studioText('赛博 · 霓虹电流', 'Neon')];
   names.forEach((v,i)=>outfit.add(new Option(v,i)));
   link.value=prefs.link;
   const outfitHint=make('p','','footnote');
-  const eggs=make('button','互动彩蛋','entry');
+  const eggs=make('button',studioText('互动彩蛋', 'Surprises'),'entry');
   eggs.type='button';
   wardrobe.append(link,outfit,eggs);
   menu.append(wardrobe,outfitHint,behavior);
   let look={outfit:0,tint:''},lastLook='',lastLink='',url,peek=0,coffee=0,nextCoffee=0;
   function scheduleCoffee(now){nextCoffee=now+25000+Math.random()*55000;}
+  const assetKey='t3code-enhance:pet-image';
+  const validImage=value=>typeof value==='string' && value.length<1500000 && /^data:image\/(png|gif|webp);base64,[a-zA-Z0-9+/]+=*$/.test(value);
+  let custom='', single=false, previewObserver;
+  try {
+    const value=localStorage.getItem(assetKey);
+    if(validImage(value))custom=value;
+  } catch {}
+  const file=make('input'), preview=make('img'), status=make('p','','footnote');
+  file.type='file';file.accept='image/png,image/webp,image/gif';
+  file.setAttribute('aria-label',studioText('自定义桌宠','Custom pet'));
+  file.style.maxWidth='100%';
+  preview.width=96;preview.height=80;preview.alt='';
+  preview.style.objectFit='contain';
+  preview.hidden=!custom;
+  if(custom){
+    const observePreview=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)&&custom){preview.src=custom;observePreview.disconnect();}
+    });
+    observePreview.observe(preview);
+    previewObserver=observePreview;
+  }
+  const resetImage=make('button',studioText('恢复卡皮','Use Capy'),'entry');
+  resetImage.type='button';
+  menu.append(make('p',studioText('自定义桌宠（应用内）· 单图或 8 列图集','In-app pet · Image or 8-column sprite sheet')),file,preview,resetImage,status);
+  function changeImage(value) {
+    if(disposed)return;
+    if(value)localStorage.setItem(assetKey,value);
+    else localStorage.removeItem(assetKey);
+    custom=value;
+    single=false;
+    preview.hidden=!value;
+    if(value)preview.src=value;else preview.removeAttribute('src');
+    releaseSheet();
+    if(desktop&&prefs.enabled)connect(!custom);
+    sync();
+  }
+  resetImage.onclick=()=>{changeImage('');status.textContent='';};
+  file.onchange=async()=>{
+    const input=file.files?.[0];
+    file.value='';
+    if(!input)return;
+    try {
+      if(input.size>1024*1024)throw Error();
+      const value=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result);reader.onerror=reject;
+        reader.readAsDataURL(input);
+      });
+      if(!validImage(value))throw Error();
+      const image=new Image();
+      image.src=value;await image.decode();
+      if(image.naturalWidth>2048||image.naturalHeight>7680||image.naturalHeight*image.naturalWidth>6000000)throw Error();
+      changeImage(value);
+      status.textContent=studioText('已应用','Applied');
+    }catch{
+      changeImage('');
+      status.textContent=studioText('图片无效或超过 1 MB，已恢复卡皮。','Invalid image or over 1 MB. Capy restored.');
+    }
+  };
   let probe,rows=96;
   function releaseSheet(){
     if(probe){probe.onload=probe.onerror=null;probe.removeAttribute('src');probe=null;}
@@ -64,31 +124,39 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     outfit.value=String(look.outfit);
     outfit.disabled=prefs.link!=='fixed';
     eggs.setAttribute('aria-pressed',String(prefs.eggs));
-    outfitHint.textContent=names[look.outfit]+(look.tint?' · '+look.tint:'')+(['follow','color'].includes(prefs.link)?' · 仅跟随已保存主题':' · '+links[prefs.link]);
+    outfitHint.textContent=names[look.outfit]+(look.tint?' · '+look.tint:'')+(['follow','color'].includes(prefs.link)?studioText(' · 仅跟随已保存主题', ' · Saved themes only'):' · '+links[prefs.link]);
     if(!local){releaseSheet();lastLook='external/'+next;return;}
     if(lastLook===next)return;
     if(probe&&prefs.motion&&!still()&&host.isConnected)pet.animate?.(
       [{opacity:.35,filter:'brightness(1.6)'},{opacity:1,filter:'none'}],{duration:260});
     releaseSheet();
     lastLook=next;
-    if(look.tint&&sheet.startsWith('data:image/png;base64,')){
+    if(!custom&&look.tint&&sheet.startsWith('data:image/png;base64,')){
       const bytes=Uint8Array.from(atob(sheet.split(',')[1]),c=>c.charCodeAt(0));
       url=URL.createObjectURL(new Blob([tintCapy(bytes,look.tint)],{type:'image/png'}));
     }
     probe=new Image();
     probe.onerror=()=>{
+      if(custom){changeImage('');return;}
       if(url){URL.revokeObjectURL(url);url=null;probe.src=sheet;return;}
       pet.textContent='☕ 卡皮';
       pet.style.backgroundImage='linear-gradient(135deg,#443969,#241e38)';
     };
     probe.onload=()=>{
+      single=!!custom&&(probe.naturalWidth!==768||probe.naturalHeight%80!==0);
+      if(single){
+        pet.style.backgroundSize='contain';
+        pet.style.backgroundRepeat='no-repeat';
+        pet.style.backgroundImage='url('+custom+')';
+        display();return;
+      }
       rows=Math.floor(probe.naturalHeight/80);
       if(rows<1||probe.naturalWidth!==768||probe.naturalHeight%80)return probe.onerror();
       pet.style.backgroundSize='800% '+(rows*100)+'%';
-      pet.style.backgroundImage='url('+(url||sheet)+')';
+      pet.style.backgroundImage='url('+(custom||url||sheet)+')';
       display();
     };
-    probe.src=url||sheet;
+    probe.src=custom||url||sheet;
   }
   link.onchange=()=>{prefs.link=link.value;save();dress();sync();};
   outfit.onchange=()=>{prefs.outfit=Number(outfit.value);save();dress();sync();};
@@ -97,13 +165,13 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     const now=Date.now();
     peek=now+800;coffee=0;scheduleCoffee(now);
   }
-  const switches={enabled:'启用桌宠',inspect:'点击查看',top:'置顶',motion:'动画',bubble:'消息气泡',pass:'鼠标穿透',wheel:'滚轮缩放',fullscreen:'全屏隐藏'};
+  const switches={enabled:studioText('启用桌宠', 'Enable pet'),inspect:studioText('点击查看', 'Click for details'),top:studioText('置顶', 'On top'),motion:studioText('动画', 'Motion'),bubble:studioText('消息气泡', 'Bubbles'),pass:studioText('鼠标穿透', 'Click through'),wheel:studioText('滚轮缩放', 'Wheel zoom'),fullscreen:studioText('全屏隐藏', 'Hide in fullscreen')};
   const monitor=createCapyMonitor();
   let snapshot,staleTimer,pinned=false,contextMenu=false;
   const options=make('details');
-  options.append(make('summary','仪表盘字段'));
+  options.append(make('summary',studioText('仪表盘字段', 'Metrics')));
   const fields=make('div','','choices');options.append(fields);menu.append(options);
-  const metrics={full:'完整模式',context:'上下文',five:'5 小时',week:'每周',model:'模型',project:'项目名称',tokens:'本轮 Token',cache:'缓存命中率',today:'今日 Token',recent:'最近任务'};
+  const metrics={full:studioText('完整模式', 'Full mode'),context:studioText('上下文', 'Context'),five:studioText('5 小时', '5 hours'),week:studioText('每周', 'Weekly'),model:studioText('模型', 'Model'),project:studioText('项目名称', 'Project'),tokens:studioText('本轮 Token', 'Turn tokens'),cache:studioText('缓存命中率', 'Cache hit rate'),today:studioText('今日 Token', 'Today'),recent:studioText('最近任务', 'Latest')};
   const buttons={};
   for(const [k,label] of Object.entries(metrics))buttons[k]=add(fields,label,k);
   let native=false,hidden=false,disposed=false,timeout,click,animation,drag,pose=0,lastPhase,started=Date.now(),celebrate=0,love=0;
@@ -138,7 +206,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   const messages=createCapyMessages();
   const speech=make('button','','speech');
   speech.type='button';speech.hidden=true;
-  speech.setAttribute('aria-label','点击返回 T3 Code');
+  speech.setAttribute('aria-label',studioText('点击返回 T3 Code', 'Return to T3 Code'));
   speech.setAttribute('aria-live','polite');
   root.append(speech);
   let message,expiry,chime;
@@ -156,8 +224,11 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     speech.style.top=(host.offsetTop>speech.offsetHeight+10?-speech.offsetHeight-6:host.offsetHeight+5)+'px';
   }
   function announce(next){
+    if(message?.until>Date.now()&&['wait','fail'].includes(message.event)&&!['wait','fail'].includes(next.event))return;
     clearMessage();
     message=next;
+    targets.set(next.id,next.target);
+    if(targets.size>16)targets.delete(targets.keys().next().value);
     expiry=setTimeout(clearMessage,Math.max(0,next.until-Date.now()));
     if(native||!host.isConnected||document.hidden)return;
     speech.textContent=next.text;
@@ -174,11 +245,23 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
       }catch{}
     }
   }
-  speech.onclick=()=>{clearMessage();command('return');};
+  const targets=new Map();
+  function focusSession(id) {
+    const target=targets.get(id);
+    window.focus();
+    if(!target)return;
+    const [env,thread]=JSON.parse(target);
+    if(![env,thread].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]+$/.test(v)))return;
+    const href='/'+env+'/'+thread;
+    const link=Array.from(document.querySelectorAll('[data-slot="sidebar-content"] a')).find(a=>a.pathname===href);
+    if(link){link.click();link.focus();}
+    else if(location.pathname!==href)location.assign(href);
+  }
+  speech.onclick=()=>{focusSession(message?.id);clearMessage();};
   const render=monitor.mount(panel);
   function refresh(){
     render(snapshot);
-    root.querySelector('footer').textContent=snapshot&&('five' in snapshot||'week' in snapshot)?'额度范围 · 当前供应商账户':'';
+    root.querySelector('footer').textContent=snapshot&&('five' in snapshot||'week' in snapshot)?studioText('额度范围 · 当前供应商账户', 'Current provider quota'):'';
     if(!panel.hidden)move(prefs.x,prefs.y);
   }
   function closePanel(){
@@ -202,6 +285,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     clearTimeout(animation);
     animation=null;
     if(!host.isConnected||host.hidden||document.hidden)return;
+    if(single){pet.style.backgroundPosition='center';return;}
     const now=Date.now(),intro=prefs.eggs&&prefs.motion&&!still()&&now<peek&&pose===0;
     const mode=drag?.moved?10:prefs.eggs&&now<love&&pose!==5&&pose!==6?9:intro?15:pet.matches(':hover')&&pose===0?8:pose;
     const tick=mode===15?100:mode===4?75:mode===1?100:mode===2?150:220;
@@ -222,8 +306,8 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     if(!prefs.enabled||native){clearTimeout(click);click=drag=null;}
     for(const k in buttons)buttons[k].setAttribute('aria-pressed',String(prefs[k]));
     size.value=String(prefs.size);
-    summary.textContent=prefs.name+(prefs.enabled?(native?' · 桌面模式':' · 应用内'):' · 未开启');
-    buttons.enabled.textContent=prefs.enabled?'关闭桌宠':'开启桌宠';
+    summary.textContent=prefs.name+(prefs.enabled?(native?studioText(' · 桌面模式', ' · Desktop'):studioText(' · 应用内', ' · In app')):studioText(' · 未开启', ' · Off'));
+    buttons.enabled.textContent=prefs.enabled?studioText('关闭桌宠', 'Disable'):studioText('开启桌宠', 'Enable');
     clearTimeout(timeout);
     const rest=prefs.until-Date.now();
     if(prefs.enabled&&rest>0)timeout=setTimeout(()=>{prefs.until=0;save();sync();},Math.min(rest+10,1800010));
@@ -240,6 +324,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     }else{host.remove();clearTimeout(animation);}
   }
   function command(action){
+    if(action.startsWith('focus-')){focusSession(Number(action.slice(6)));return;}
     if(disposed)return;
     if(action==='pin'){pinned=!pinned;return;}
     if(Object.hasOwn(metrics,action)){
@@ -259,7 +344,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
       prefs.enabled=action==='enabled'&&!prefs.enabled;
       hidden=false;prefs.until=0;prefs.pass=false;
       if(prefs.enabled)awaken();
-      if(desktop)connect(prefs.enabled||action==='bar'||action==='round',action);
+      if(desktop)connect((prefs.enabled&&!custom)||action==='bar'||action==='round',action);
     }else if(Object.hasOwn(switches,action))prefs[action]=!prefs[action];
     save();sync();
   }
@@ -269,7 +354,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   for(const [k,label] of Object.entries(switches))buttons[k]=add(switchesRow,label,k);
   head.append(buttons.enabled);
   row.append(buttons.inspect);
-  add(switchesRow,'休息 30 分钟','rest');add(row,'恢复显示与交互','resume');
+  add(switchesRow,studioText('休息 30 分钟', 'Rest 30 min'),'rest');add(row,studioText('恢复显示与交互', 'Restore'),'resume');
   name.onchange=()=>{prefs.name=name.value.trim()||'卡皮 Capy';name.value=prefs.name;save();sync();};
   size.onchange=()=>{prefs.size=Number(size.value);save();sync();};
   function popup(context,force=false){
@@ -278,19 +363,19 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     if(!context&&!prefs.inspect)return;
     if(!force&&!context&&!panel.hidden){closePanel();return;}
     list.replaceChildren();
-    add(list,'返回 T3','return');
+    add(list,studioText('返回 T3', 'Back to T3'),'return');
     if(!context){
-      const toggle=add(list,prefs.full?'极简':'完整','full');
+      const toggle=add(list,prefs.full?studioText('极简', 'Mini'):studioText('完整', 'Full'),'full');
       toggle.onclick=()=>{command('full');list.children[1]?.focus();};
-      const pin=add(list,pinned?'取消固定':'固定','pin');
-      pin.onclick=()=>{command('pin');pin.textContent=pinned?'取消固定':'固定';};
-      if(prefs.full){add(list,'驾驶舱','dashboard');add(list,'设置','settings');}
-      const close=add(list,'关闭','close');
+      const pin=add(list,pinned?studioText('取消固定', 'Unpin'):studioText('固定', 'Pin'),'pin');
+      pin.onclick=()=>{command('pin');pin.textContent=pinned?studioText('取消固定', 'Unpin'):studioText('固定', 'Pin');};
+      if(prefs.full){add(list,studioText('驾驶舱', 'Dashboard'),'dashboard');add(list,studioText('设置', 'Settings'),'settings');}
+      const close=add(list,studioText('关闭', 'Close'),'close');
       close.onclick=()=>{closePanel();pet.focus();};
-    }else add(list,'驾驶舱','dashboard');
+    }else add(list,studioText('驾驶舱', 'Dashboard'),'dashboard');
     if(context){
       for(const [k,label] of Object.entries(switches))if(k!=='enabled')add(list,label,k);
-      for(const [k,label] of Object.entries({larger:'放大',smaller:'缩小',settings:'装扮与设置',rest:'休息 30 分钟',hide:'隐藏',off:'关闭'}))add(list,label,k);
+      for(const [k,label] of Object.entries({larger:studioText('放大', 'Larger'),smaller:studioText('缩小', 'Smaller'),settings:studioText('装扮与设置', 'Outfit and settings'),rest:studioText('休息 30 分钟', 'Rest 30 min'),hide:studioText('隐藏', 'Hide'),off:studioText('关闭', 'Close')}))add(list,label,k);
     }
     panel.hidden=false;pet.setAttribute('aria-expanded','true');refresh();
   }
@@ -334,10 +419,10 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     refresh();
     clearTimeout(staleTimer);
     staleTimer=setTimeout(()=>{
-      messages.reset();clearMessage();snapshot=null;pose=14;display();pet.title='';root.querySelector('span').textContent='等待同步';refresh();
+      messages.reset();clearMessage();snapshot=null;pose=14;display();pet.title='';root.querySelector('span').textContent=studioText('等待同步', 'Syncing');refresh();
     },9000);
     const active=['active','thinking','output','agents','command'].includes(phase);
-    pose=phase==='failed'?6:['approval','input'].includes(phase)?5:celebrate>now?2:
+    pose=message?.event==='wait'?5:message?.event==='fail'?6:phase==='failed'?6:['approval','input'].includes(phase)?5:celebrate>now?2:
       active?(count>1||phase==='agents'?4:phase==='thinking'?3:1):
       data?.quota?.some(q=>q.remaining<=.1)?12:data?.contextRate>=.8?13:
       now-started>180000?7:0;
@@ -348,7 +433,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     }
     if(!animation&&!native&&!document.hidden&&!host.hidden)display();
     const duration=Number.isFinite(run?.elapsed)?Math.floor(run.elapsed/60)+':'+String(run.elapsed%60).padStart(2,'0'):'—';
-    const label=(run?.label||'待机')+' · '+duration+' · '+(count??'—')+' 个活动会话';
+    const label=(run?.label||studioText('待机', 'Idle'))+' · '+duration+' · '+(count??'—')+studioText(' 个活动会话', ' active sessions');
     root.querySelector('strong').textContent=prefs.name;
     root.querySelector('span').textContent=label;
     pet.title=quiet()?'':label;
@@ -371,7 +456,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     document.addEventListener('pointerdown',outside,{...opts,capture:true});
   }
   return {
-    start(){awaken();sync();if(prefs.enabled&&desktop)connect(true,'enabled');},
+    start(){awaken();sync();if(prefs.enabled&&desktop&&!custom)connect(true,'enabled');},
     get wantsTokens(){return prefs.enabled&&prefs.full&&prefs.tokens;},
     get wantsToday(){return prefs.enabled&&prefs.full&&prefs.today;},
     get quiet(){return prefs.enabled&&(messages.muted()||hidden||prefs.until>Date.now()||(message?.sound&&message.event==='done'));},
@@ -380,11 +465,12 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     command,sample,
     packet(){
       if(!prefs.enabled)return '';
-      return encodeURIComponent(JSON.stringify({...look,eggs:prefs.eggs,message:quiet()?null:message,snapshot,pose,size:prefs.size,name:prefs.name,pass:prefs.pass,top:prefs.top,
+      return encodeURIComponent(JSON.stringify({...look,eggs:prefs.eggs,message:quiet()||!message?null:{id:message.id,text:message.text,sound:message.sound,until:message.until},snapshot,pose,size:prefs.size,name:prefs.name,pass:prefs.pass,top:prefs.top,
         motion:prefs.motion&&!still(),bubble:!quiet(),inspect:prefs.inspect,wheel:prefs.wheel,
         hidden:hidden||prefs.until>Date.now(),fullscreen:prefs.fullscreen}));
     },
     dispose(){
+      previewObserver?.disconnect();
       listen(false);releaseSheet();
       clearMessage();disposed=true;clearTimeout(staleTimer);clearTimeout(timeout);clearTimeout(click);clearTimeout(animation);host.remove();menu.remove();
 

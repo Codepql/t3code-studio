@@ -1,20 +1,21 @@
+import { studioText } from '../overlay.mjs';
 // Serialized into the renderer. Keep run identity and notification history in memory only.
 export function createCapyMessages() {
-  const personalities=['佛系','打工人','毒舌','萌系','专业','沉默'];
+  const personalities=[studioText('佛系', 'Calm'),studioText('打工人', 'Busy'),studioText('毒舌', 'Snarky'),studioText('萌系', 'Cute'),studioText('专业', 'Pro'),studioText('沉默', 'Silent')];
   // [label, enabled by default, one line per speaking personality]
   const library={
-    start:['开始任务',false,'慢慢来，已经开始了。','收到！这就开工。','需求收到了，先别改。','小爪子开工啦！','任务已启动。'],
-    long:['运行满 10 分钟',false,'还在忙，喝口茶吧。','这单有点大，还在敲。','还在跑，催也不会更快。','还在努力敲键盘呢。','任务持续运行中，耗时 {耗时}。'],
-    done:['任务完成',true,'好了，慢慢看，不着急。','干完了，可以下班了吗？','写完了，别又改需求啊。','主人，任务完成啦！✨','任务已完成，耗时 {耗时}。'],
-    fail:['任务失败',true,'这次没跑通，回来看看吧。','遇到点问题，需要你帮忙。','翻车了，快来看看。','呜，卡住了，帮帮我吧。','任务失败，请返回查看。'],
-    wait:['等待确认或输入',true,'这个需要你点个头。','老板，到你拍板了。','轮到你了，别装没看见。','等你回来点一下哦！','任务等待审批或输入。'],
-    context:['上下文达到 80%',true,'脑袋快装满啦。','上下文用到八成了。','再聊下去要记不住了。','小脑袋快满啦！','上下文已用至少 80%。'],
-    low:['额度剩余不超过 10%',true,'额度不多，省着用吧。','老板，粮草不多了。','钱包比我先下班了。','能量见底啦！','当前账户有额度窗口剩余不超过 10%。'],
-    night:['深夜开工',false,'夜深了，早点休息。','夜班搭子已上线。','又熬夜？明天可别赖我。','月亮陪我们一起加班。','已进入夜间时段。'],
-    idle:['空闲满 30 分钟',false,'我先眯一会儿。','没新活，我去泡杯咖啡。','这么安静，我差点睡着。','有事记得叫醒我哦。','已连续空闲 30 分钟。'],
-    rest:['连续运行两小时',false,'起来走走吧，我帮你看着。','两小时啦，活动一下肩膀。','电脑不用伸腰，你得伸。','起来伸个懒腰吧！','已连续运行两小时，建议休息。'],
+    start:[studioText('开始任务', 'Started'),false,'慢慢来，已经开始了。','收到！这就开工。','需求收到了，先别改。','小爪子开工啦！','任务已启动。'],
+    long:[studioText('运行满 10 分钟', 'Running for 10 minutes'),false,'还在忙，喝口茶吧。','这单有点大，还在敲。','还在跑，催也不会更快。','还在努力敲键盘呢。','任务持续运行中，耗时 {耗时}。'],
+    done:[studioText('任务完成', 'Completed'),true,'好了，慢慢看，不着急。','干完了，可以下班了吗？','写完了，别又改需求啊。','主人，任务完成啦！✨','任务已完成，耗时 {耗时}。'],
+    fail:[studioText('任务失败', 'Failed'),true,'这次没跑通，回来看看吧。','遇到点问题，需要你帮忙。','翻车了，快来看看。','呜，卡住了，帮帮我吧。','任务失败，请返回查看。'],
+    wait:[studioText('等待确认或输入', 'Waiting for you'),true,'这个需要你点个头。','老板，到你拍板了。','轮到你了，别装没看见。','等你回来点一下哦！','任务等待审批或输入。'],
+    context:[studioText('上下文达到 80%', '80% context'),true,'脑袋快装满啦。','上下文用到八成了。','再聊下去要记不住了。','小脑袋快满啦！','上下文已用至少 80%。'],
+    low:[studioText('额度剩余不超过 10%', 'Low quota'),true,'额度不多，省着用吧。','老板，粮草不多了。','钱包比我先下班了。','能量见底啦！','当前账户有额度窗口剩余不超过 10%。'],
+    night:[studioText('深夜开工', 'Late night'),false,'夜深了，早点休息。','夜班搭子已上线。','又熬夜？明天可别赖我。','月亮陪我们一起加班。','已进入夜间时段。'],
+    idle:[studioText('空闲满 30 分钟', 'Idle 30 minutes'),false,'我先眯一会儿。','没新活，我去泡杯咖啡。','这么安静，我差点睡着。','有事记得叫醒我哦。','已连续空闲 30 分钟。'],
+    rest:[studioText('连续运行两小时', 'Running for two hours'),false,'起来走走吧，我帮你看着。','两小时啦，活动一下肩膀。','电脑不用伸腰，你得伸。','起来伸个懒腰吧！','已连续运行两小时，建议休息。'],
   };
-  const prefs={voice:0,quiet:false,sound:false,cooldown:30,types:{},lines:{}};
+  const prefs={voice:0,quiet:false,sound:false,sounds:{wait:false,fail:false,done:false},minSeconds:15,muteUntil:0,cooldown:30,types:{},lines:{}};
   const allowed=[0,15,30,60,300];
   for(const [key,row] of Object.entries(library))prefs.types[key]=row[1];
   const storage='t3code-enhance:capy-messages-v1';
@@ -24,6 +25,9 @@ export function createCapyMessages() {
     if(allowed.includes(saved.cooldown))prefs.cooldown=saved.cooldown;
     prefs.quiet=saved.quiet===true;
     prefs.sound=saved.sound===true;
+    for(const k of Object.keys(prefs.sounds)) prefs.sounds[k]=saved.sounds?.[k] ?? prefs.sound;
+    if([0,15,30,60,300].includes(saved.minSeconds))prefs.minSeconds=saved.minSeconds;
+    if(Number.isSafeInteger(saved.muteUntil))prefs.muteUntil=saved.muteUntil;
     for(const key of Object.keys(library)){
       if(typeof saved.types?.[key]==='boolean')prefs.types[key]=saved.types[key];
       for(let i=0;i<5;i++){
@@ -32,10 +36,11 @@ export function createCapyMessages() {
       }
     }
   }
-  const muted=()=>prefs.quiet||prefs.voice===5;
+  const muted=()=>Date.now()<prefs.muteUntil||prefs.quiet||prefs.voice===5;
   function line(key,seconds){
     if(muted())return '';
-    let text=prefs.lines[prefs.voice+'-'+key]?.trim()||library[key][prefs.voice+2];
+    const en={start:'Started',long:'Still working',done:'Task completed',fail:'Task failed',wait:'Approval or input needed',context:'Context at 80%',low:'Quota low',night:'Working late',idle:'Idle',rest:'Time for a break'};
+    let text=prefs.lines[prefs.voice+'-'+key]?.trim()||studioText(library[key][prefs.voice+2],en[key]);
     if(Number.isFinite(seconds)&&seconds>=0){
       const t=Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
       text=text.replaceAll('{耗时}',t);
@@ -67,7 +72,7 @@ export function createCapyMessages() {
       events.push(key);
     }
     if(same&&prior.phase!==run.phase&&run.phase==='failed')once('fail');
-    if(same&&prior.phase!==run.phase&&run.phase==='completed')once('done');
+    if(same&&prior.phase!==run.phase&&run.phase==='completed'&&(extra.duration??prior.time??0)>=prefs.minSeconds)once('done');
     if(continuous&&waiting&&(!same||!prior.waiting))once('wait');
     if(usage&&usage.threadKey===owner){
       if(Number.isFinite(usage.contextRate)){
@@ -92,17 +97,27 @@ export function createCapyMessages() {
       if(prior.time<7200&&time>=7200)once('rest');
     }
     if(idle&&now-idleSince>=1800000&&prior.at-idleSince<1800000)events.push('idle');
-    if(!continuous||suppressed||muted())return null;
-    const event=events.find(k=>prefs.types[k]&&now-(cool.get(k)??-Infinity)>=prefs.cooldown*1000);
+    if(suppressed||muted())return null;
+    const urgent = extra.alert;
+    const alertKey=urgent&&JSON.stringify([urgent.key,urgent.event]);
+    if (urgent && prefs.types[urgent.event] && now-(cool.get(alertKey)??-Infinity)>=prefs.cooldown*1000 && (urgent.event!=='done'||(urgent.duration??0)>=prefs.minSeconds)) {
+      cool.set(alertKey,now);
+      if(cool.size>384)cool.delete(cool.keys().next().value);
+      const text=line(urgent.event,urgent.duration);
+      return {id:++sequence,text,until:now+5800,sound:prefs.sounds[urgent.event],event:urgent.event,target:urgent.key};
+    }
+    if(!continuous)return null;
+    const event=events.find(k=>prefs.types[k]&&now-(cool.get(k)??-Infinity)>=prefs.cooldown*1000 &&
+      now-(cool.get(JSON.stringify([owner,k]))??-Infinity)>=prefs.cooldown*1000);
     if(!event)return null;
     cool.set(event,now);
     const text=line(event,time??extra.duration);
-    return text?{id:++sequence,text,until:now+5800,sound:prefs.sound,event}:null;
+    return text?{id:++sequence,text,until:now+5800,sound:prefs.sounds[event]??prefs.sound,target:owner,event}:null;
   }
   function settings(parent,make,clear){
     try{restore(JSON.parse(localStorage.getItem(storage)));}catch{}
     const box=make('details');
-    box.append(make('summary','消息气泡与性格'));
+    box.append(make('summary',studioText('消息气泡与性格', 'Messages')));
     parent.append(box);
     const save=()=>{
       clear();
@@ -124,20 +139,26 @@ export function createCapyMessages() {
       row.style.cssText='display:inline-flex;align-items:center;gap:4px;margin:4px;';
       row.append(check,label);box.append(row);
     }
-    select('性格',personalities,prefs.voice,v=>{prefs.voice=+v;refresh();});
-    select('同类冷却',Object.fromEntries(allowed.map(v=>[v,v?v+' 秒':'无冷却'])),prefs.cooldown,v=>prefs.cooldown=+v);
-    toggle('免打扰',prefs,'quiet');toggle('消息音效',prefs,'sound');
-    box.append(make('p','按事件提醒 · 闲聊默认关闭','footnote'));
+    select(studioText('性格', 'Personality'),personalities,prefs.voice,v=>{prefs.voice=+v;refresh();});
+    select(studioText('同类冷却', 'Cooldown'),Object.fromEntries(allowed.map(v=>[v,v?v+' 秒':studioText('无冷却', 'None')])),prefs.cooldown,v=>prefs.cooldown=+v);
+    toggle(studioText('免打扰', 'Do not disturb'),prefs,'quiet');select(studioText('完成提醒最短秒数','Minimum duration (s)'),allowed.map(String).reduce((map,v)=>({...map,[v]:v}),{}),prefs.minSeconds,v=>prefs.minSeconds=+v);
+    for(const event of ['wait','fail','done'])toggle(library[event][0]+studioText('提示音',' sound'),prefs.sounds,event);
+    const mute=make('button','','entry');
+    mute.type='button';
+    const refreshMute=()=>mute.textContent=prefs.muteUntil>Date.now()?studioText('取消静音','Unmute'):studioText('静音 30 分钟','Mute 30 min');
+    mute.onclick=()=>{prefs.muteUntil=prefs.muteUntil>Date.now()?0:Date.now()+1800000;save();refreshMute();};
+    refreshMute();box.append(mute);
+    box.append(make('p',studioText('按事件提醒 · 闲聊默认关闭', 'Event notifications'),'footnote'));
     for(const [k,v] of Object.entries(library))toggle(v[0],prefs.types,k);
-    const event=select('编辑文案',Object.fromEntries(Object.entries(library).map(([k,v])=>[k,v[0]])),'done',refresh);
+    const event=select(studioText('编辑文案', 'Edit'),Object.fromEntries(Object.entries(library).map(([k,v])=>[k,v[0]])),'done',refresh);
     const input=make('textarea');input.maxLength=90;input.rows=2;
     input.style.cssText='width:100%;box-sizing:border-box;background:transparent;color:inherit;border:1px solid var(--enhance-edge);border-radius:8px;padding:6px';
-    input.setAttribute('aria-label','本地气泡文案');
-    const reset=make('button','还原这条文案','entry');reset.type='button';
+    input.setAttribute('aria-label',studioText('本地气泡文案', 'Custom message'));
+    const reset=make('button',studioText('还原这条文案', 'Reset message'),'entry');reset.type='button';
     const key=()=>prefs.voice+'-'+event.value;
     function refresh(){
       input.disabled=reset.disabled=prefs.voice===5;
-      input.placeholder=library[event.value][prefs.voice+2]||'仅动画，不显示气泡';
+      input.placeholder=library[event.value][prefs.voice+2]||studioText('仅动画，不显示气泡', 'Animation only');
       input.value=prefs.lines[key()]||'';
     }
     input.oninput=()=>{prefs.lines[key()]=input.value;save();};

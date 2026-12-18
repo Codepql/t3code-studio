@@ -47,7 +47,7 @@ export async function serveUpdates(config,tintCapy) {
       // Pass only the bundled script as one Unicode argument. Base64 on the command
       // line would exceed CreateProcess's 32,767-character limit as the UI grows.
       const child = spawn(powershell, ['-NoLogo','-NoProfile','-NonInteractive','-STA','-WindowStyle','Hidden',
-        '-Command',Buffer.from(config.monitorScript,'base64').toString('utf16le').replace(/\r\n/g,'\n')], {
+        '-Command',Buffer.from(req.headers['x-t3zh-lang']==='en'?config.monitorEnglish:config.monitorScript,'base64').toString('utf16le').replace(/\r\n/g,'\n')], {
         windowsHide: true, stdio: ['pipe','pipe','ignore'],
         env: { ...process.env, T3ZH_MONITOR_DATA: data, T3ZH_MONITOR_PARENT: String(process.ppid) },
       });
@@ -60,7 +60,7 @@ export async function serveUpdates(config,tintCapy) {
       child.stdout.on('data', data => {
         const lines=(pending+data.toString()).split(/\r?\n/);
         pending=lines.pop().slice(-64);
-        for(const line of lines)if(/^pet:(dashboard|settings|enabled|off|rest|hide|larger|smaller|pass|top|motion|bubble|bar|round|full)$/.test(line)&&entry.events.length<12)
+        for(const line of lines)if(/^pet:(focus-\d{1,16}|dashboard|settings|enabled|off|rest|hide|larger|smaller|pass|top|motion|bubble|bar|round|full)$/.test(line)&&entry.events.length<12)
           entry.events.push(line.slice(4));
         output = (output + data.toString()).slice(-160);
         if (!entry.ready && /(?:^|\n)ready\r?\n/.test(output)) {
@@ -162,7 +162,7 @@ export async function serveUpdates(config,tintCapy) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'POST');
     res.setHeader('Access-Control-Allow-Headers',
-      'X-T3ZH-Key, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed, X-T3ZH-Style, X-T3ZH-Pet');
+      'X-T3ZH-Key, X-T3ZH-Lang, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed, X-T3ZH-Style, X-T3ZH-Pet');
     res.setHeader('Access-Control-Expose-Headers','X-T3ZH-Pet');
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     if (req.url === '/monitor') {
@@ -204,7 +204,7 @@ export async function serveUpdates(config,tintCapy) {
     });
     launcher.unref();
   });
-  server.on('error', () => console.warn('汉化更新助手无法启动，可使用命令行升级。'));
+  server.on('error', () => console.warn('Studio 更新助手无法启动，可使用命令行升级。'));
   return server.listen(port, '127.0.0.1').unref();
 }
 
@@ -213,35 +213,111 @@ export function updaterConfig(install, data, version) {
   const npm = path.join(path.dirname(node), 'node_modules/npm/bin/npm-cli.js');
   if (process.platform !== 'win32' || !fs.existsSync(npm)) return null;
   const helper = path.join(data, 'update-' + hash(fileURLToPath(import.meta.url)) + '.mjs');
-  const monitorScript = Buffer.from(fs.readFileSync(new URL('./desktop-monitor.ps1', import.meta.url), 'utf8'), 'utf16le').toString('base64');
+  const script=fs.readFileSync(new URL('./desktop-monitor.ps1', import.meta.url), 'utf8').replace(/^[ \t]+/gm,'');
+  const monitorScript=Buffer.from(script,'utf16le').toString('base64');
+  // Localize only our bundled WPF labels before launching the monitor.
+  const labels={
+    "悬浮监控": "Monitor",
+    "关闭悬浮窗": "Close",
+    "切换迷你条和圆形仪表": "Switch layout",
+    "透明度": "Opacity",
+    "桌面监控": "Monitor",
+    "等待状态": "Waiting",
+    "切换频谱、波形与脉冲": "Change animation",
+    "活动动画": "Activity",
+    "双击返回": "Double-click to return",
+    "额度范围 · 当前供应商账户": "Current provider quota",
+    "上下文已用": "Context used",
+    "5 小时剩余": "5h left",
+    "每周剩余": "Week left",
+    "模型": "Model",
+    "项目": "Project",
+    "本轮 Token": "Turn tokens",
+    "缓存命中率": "Cache hit",
+    "今日 Token · 当前环境": "Today (local)",
+    "最近任务": "Latest",
+    "返回 T3": "Back to T3",
+    "完整": "Full",
+    "固定": "Pin",
+    "关闭": "Close",
+    "星空驾驶舱": "Dashboard",
+    "设置": "Settings",
+    "取消固定": "Unpin",
+    "极简": "Mini",
+    "偏高": "High",
+    "距重置": "Reset in",
+    "小时": "h",
+    "分": "m",
+    "切换到桌面宠物": "Switch to pet",
+    "迷你仪表盘": "Mini dashboard",
+    "切换置顶": "Always on top",
+    "切换动画": "Motion",
+    "悬停气泡": "Bubbles",
+    "鼠标穿透（从外观恢复）": "Click through (reset in Appearance)",
+    "放大": "Larger",
+    "缩小": "Smaller",
+    "装扮与设置": "Outfit and settings",
+    "迷你条": "Bar",
+    "能量球": "Orb",
+    "休息 30 分钟": "Rest for 30 min",
+    "隐藏": "Hide",
+    "关闭桌宠": "Disable pet",
+    "个活动会话": "active sessions",
+    "等待同步": "Syncing",
+    "待机": "Idle",
+    "运行中": "Running",
+    "思考中": "Thinking",
+    "生成中": "Generating",
+    "执行命令": "Executing",
+    "协作中": "Agents",
+    "等待审批": "Approval",
+    "等待输入": "Input needed",
+    "排队中": "Queued",
+    "已完成": "Completed",
+    "运行失败": "Failed",
+    "已停止": "Stopped",
+    "活动状态": "Activity"
+};
+  const english=Object.keys(labels).sort((a,b)=>b.length-a.length)
+    .reduce((text,key)=>text.replaceAll(key,labels[key]),script);
+  const monitorEnglish=Buffer.from(english,'utf16le').toString('base64');
   const capySheet=fs.readFileSync(new URL('../enhance/design/capy.png',import.meta.url)).toString('base64');
-  return { install, data, version, node, helper, monitorScript, capySheet, port: randomInt(49152, 65536), token: randomBytes(32).toString('hex') };
+  return { install, data, version, node, helper, monitorScript, monitorEnglish, capySheet, port: randomInt(49152, 65536), token: randomBytes(32).toString('hex') };
 }
 
 export async function downloadRelease(folder, version) {
   const npm = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
   const options = { cwd: folder, windowsHide: true, timeout: 60000 };
   const registry = '--registry=https://registry.npmjs.org/';
-  const name = 't3code-zh-cn';
-  const { stdout } = await run(process.execPath, [npm, 'view', name + '@latest', 'version', '--json',
+  const name = 't3code-studio';
+  const { stdout } = await run(process.execPath, [npm, 'view', name + '@latest', 'version', 'dist.integrity', '--json',
     registry, '--prefer-online', '--fetch-retries=1'], options);
-  if (JSON.parse(stdout) !== version) throw Error('最新版本已变化，请重新检查。');
+  const meta = JSON.parse(stdout);
+  if (meta.version !== version) throw Error('最新版本已变化，请重新检查。');
+  const packed = await run(process.execPath, [npm, 'pack', name + '@' + version, '--json',
+    '--ignore-scripts', registry, '--fetch-retries=1'], options);
+  const tarball = path.join(folder, name + '-' + version + '.tgz');
+  const integrity = 'sha512-' + createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
+  if ((meta['dist.integrity'] ?? meta.dist?.integrity) !== integrity || JSON.parse(packed.stdout)[0]?.integrity !== integrity)
+    throw Error('npm 包完整性校验失败。');
+  const digest = hash(tarball);
   await run(process.execPath, [npm, 'install', '--prefix', folder, '--ignore-scripts', '--no-audit',
-    '--no-fund', '--no-save', '--fetch-retries=1', registry, name + '@' + version], options);
+    '--no-fund', '--no-save', '--fetch-retries=1', registry, tarball], options);
+  if (hash(tarball) !== digest) throw Error('升级包 SHA256 已变化。');
   const root = path.join(folder, 'node_modules', name);
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const cli = path.join(root, 'bin/t3code-zh-CN.mjs');
+  const cli = path.join(root, 'bin/t3code-studio.mjs');
   if (pkg.name !== name || pkg.version !== version || !fs.existsSync(cli)) throw Error('升级包校验失败。');
   return cli;
 }
 
 async function update(install, data, version, pid) {
   const folder = fs.mkdtempSync(path.join(data, 'release-'));
-  const executable = path.join(install, 'T3 Code (Beta).exe');
+  const executable = ['T3 Code (Beta).exe', 'T3 Code.exe'].map(file => path.join(install, file)).find(file => fs.existsSync(file));
   function record(stage, error) {
     try {
       fs.appendFileSync(path.join(data, 'update.log'),
-        `${new Date().toISOString()} v${version} ${stage} ${error?.code ?? ''}\n`);
+        JSON.stringify({ at:new Date().toISOString(), version, stage, code:error?.code ?? null }) + '\n');
     } catch { /* Logging must not interrupt an update. */ }
   }
   try {
@@ -254,7 +330,7 @@ async function update(install, data, version, pid) {
     if (state.target !== target || !/^[a-f0-9]{64}$/.test(state.originalSha256) ||
         hash(target) !== state.patchedSha256 ||
         hash(path.join(data, 'backups', state.originalSha256 + '.server.asar')) !== state.originalSha256 ||
-        !fs.existsSync(executable)) throw Error('当前安装或原始备份已变化。');
+        !executable) throw Error('当前安装或原始备份已变化。');
     record('等待桌面退出');
     await new Promise((resolve, reject) => {
       process.send('ready', error => error ? reject(error) : resolve());
@@ -277,8 +353,18 @@ async function update(install, data, version, pid) {
       }
       const env = { ...process.env };
       delete env.T3ZH_HOME;
-      await run(process.execPath, [cli, 'upgrade', '--install-dir', install, '--data-dir', data],
-        { windowsHide: true, cwd: folder, env });
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await run(process.execPath, [cli, 'upgrade', '--install-dir', install, '--data-dir', data],
+            { windowsHide: true, cwd: folder, env, timeout: 90000 });
+          break;
+        } catch (error) {
+          if (attempt >= 3 || !/退出|占用|EBUSY|EPERM/.test(error.stderr) ||
+              hash(target) !== state.patchedSha256 || fs.readFileSync(statePath,'utf8') !== previous) throw error;
+          record('等待资源释放', error);
+          await delay(1000 * (attempt + 1));
+        }
+      }
       const applied = JSON.parse(fs.readFileSync(statePath, 'utf8'));
       if (applied.status !== 'applied' || applied.packageVersion !== version ||
           hash(target) !== applied.patchedSha256) throw Error('升级结果校验失败。');
@@ -286,13 +372,24 @@ async function update(install, data, version, pid) {
     } catch (error) {
       record('安装失败', error);
       void run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('汉化包更新失败，请重新检查更新。','T3 Code')"],
+        "Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('Studio更新失败，请重新检查更新。','T3 Code')"],
       { windowsHide: true }).catch(error => record('显示失败提示出错', error));
     } finally {
-      const app = spawn(executable, [], { cwd: install, detached: true, stdio: 'ignore' });
-      app.once('spawn', () => record('已启动桌面进程'));
-      app.once('error', error => record('重启失败', error));
-      app.unref();
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          const app = spawn(executable, [], { cwd: install, detached: true, stdio: 'ignore' });
+          await new Promise((resolve, reject) => {
+            app.once('spawn', resolve);
+            app.once('error', reject);
+          });
+          app.unref();
+          record('已启动桌面进程');
+          break;
+        } catch (error) {
+          record('重启失败', error);
+          await delay(500 * attempt);
+        }
+      }
     }
   } catch (error) {
     record('更新中断', error);

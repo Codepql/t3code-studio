@@ -1,3 +1,4 @@
+import { studioText } from '../overlay.mjs';
 // Serialized into the renderer. Relationships come from the host's thread lineage.
 export function createAgentGalaxy(make, states, canAnimate) {
   const ns = 'http://www.w3.org/2000/svg';
@@ -11,20 +12,20 @@ export function createAgentGalaxy(make, states, canAnimate) {
   const card = make('section', '', 'bento-card galaxy');
   const toolbar = make('div', '', 'galaxy-toolbar');
   const viewport = svg('svg', { class: 'galaxy-map', role: 'group', tabindex: 0,
-    'aria-label': '智能体拓扑。方向键平移，加减按钮缩放，选中节点后按回车聚焦，Home 返回全图。' });
+    'aria-label': studioText('智能体拓扑。方向键平移，加减按钮缩放，选中节点后按回车聚焦，Home 返回全图。', 'Agent graph. Pan with arrows, zoom with plus or minus, press Enter to focus and Home to reset.') });
   const world = svg('g');
   viewport.append(world);
   const captions = svg('g', { class:'galaxy-captions', 'aria-hidden':'true' });
   const jump = make('select', '', 'galaxy-jump');
-  jump.setAttribute('aria-label','定位星系节点');
+  jump.setAttribute('aria-label',studioText('定位星系节点', 'Locate node'));
   jump.dataset.focusKey = 'galaxy-jump';
-  const status = row => row.status === 'failed' ? '最近运行失败' : states[row.status]?.label ?? '关联会话';
+  const status = row => row.status === 'failed' ? studioText('最近运行失败', 'Last run failed') : states[row.status]?.label ?? studioText('关联会话', 'Linked session');
   const urgent = row => ['approval','failed','input'].includes(row.status);
   const nodes = new Map(), edges = new Map();
   let lineage = new Map(), projectLabels = [];
   const detail = make('div', '', 'galaxy-detail');
   detail.setAttribute('aria-live', 'polite');
-  const note = make('p', '按项目分组。连线表示宿主已确认的子智能体关系。', 'footnote');
+  const note = make('p', studioText('按项目分组。连线表示宿主已确认的子智能体关系。', 'Grouped by project. Links indicate confirmed agent relationships.'), 'footnote');
   const track = new Map();
   let selected, scale = 1, x = 0, y = 0, sceneWidth = 720, sceneHeight = 400;
   let rowsByKey = new Map(), lastFrame, mounted = false, drag;
@@ -48,22 +49,22 @@ export function createAgentGalaxy(make, states, canAnimate) {
     scale = next;
     camera();
   }
-  button('−', '缩小拓扑', () => zoom(scale / 1.25));
-  button('+', '放大拓扑', () => zoom(scale * 1.25));
+  button('−', studioText('缩小拓扑', 'Zoom out'), () => zoom(scale / 1.25));
+  button('+', studioText('放大拓扑', 'Zoom in'), () => zoom(scale * 1.25));
   function overview() {
     x = y = 0;
     scale = 1;
     select(null);
     camera();
   }
-  button('返回全图', '返回全图', overview);
+  button(studioText('返回全图', 'Reset view'), studioText('返回全图', 'Reset view'), overview);
   jump.onchange = () => jump.value ? select(jump.value, true) : overview();
-  const full = button('全屏观赏', '全屏观赏', () => {
+  const full = button(studioText('全屏观赏', 'Fullscreen'), studioText('全屏观赏', 'Fullscreen'), () => {
     const on = card.toggleAttribute('data-expanded');
     if (on) expandedHost = card.getRootNode().host;
     expandedHost?.toggleAttribute('data-galaxy-expanded', on);
     if (!on) expandedHost = undefined;
-    full.textContent = on ? '退出观赏' : '全屏观赏';
+    full.textContent = on ? studioText('退出观赏', 'Exit fullscreen') : studioText('全屏观赏', 'Fullscreen');
     full.setAttribute('aria-pressed', String(on));
     full.setAttribute('aria-label', full.textContent);
   });
@@ -134,7 +135,7 @@ export function createAgentGalaxy(make, states, canAnimate) {
         placed = true;
         break;
       }
-      if (!placed && id === selected) note.textContent = '当前聚焦 · ' + row.title;
+      if (!placed && id === selected) note.textContent = studioText('当前聚焦 · ', 'Focus · ') + row.title;
     }
   }
 
@@ -157,11 +158,11 @@ export function createAgentGalaxy(make, states, canAnimate) {
       node.toggleAttribute('data-neighbor',neighbors.has(key));
       node.toggleAttribute('data-dim',Boolean(id) && id !== key && !neighbors.has(key) && !urgent(rowsByKey.get(key)));
     }
-    note.textContent = id ? '仅高亮已确认的直属父子关系。' : '按项目分组。选择节点聚焦，按 Home 返回全图。';
+    note.textContent = id ? studioText('仅高亮已确认的直属父子关系。', 'Only confirmed direct relationships are highlighted.') : studioText('按项目分组。选择节点聚焦，按 Home 返回全图。', 'Grouped by project. Select to focus, Home to reset.');
     arrangeLabels(neighbors);
     const row = rowsByKey.get(id);
     if (!row) {
-      detail.replaceChildren(make('p', '选择节点查看会话详情。'));
+      detail.replaceChildren(make('p', studioText('选择节点查看会话详情。', 'Select a node to view details.')));
       return;
     }
     if (center) {
@@ -174,13 +175,13 @@ export function createAgentGalaxy(make, states, canAnimate) {
     detail.replaceChildren(make('strong', row.title), make('p', [row.project, row.environment,
       status(row)].join(' · ')));
     const parent = rowsByKey.get(lineage.get(id));
-    detail.append(make('p', [parent && '父会话 · ' + parent.title, childCount && '直属子节点 ' + childCount]
-      .filter(Boolean).join(' / ') || '暂无已确认的父子关系'));
+    detail.append(make('p', [parent && studioText('父会话 · ', 'Parent · ') + parent.title, childCount && studioText('直属子节点 ', 'Children ') + childCount]
+      .filter(Boolean).join(' / ') || studioText('暂无已确认的父子关系', 'No confirmed relationships')));
     if (Number.isFinite(row.startedAt)) {
-      detail.append(make('p', '开始于 ' + new Date(row.startedAt).toLocaleString('zh-CN')));
+      detail.append(make('p', studioText('开始于 ', 'Started ') + new Date(row.startedAt).toLocaleString('zh-CN')));
     }
     if ([row.environmentId, row.id].every(value => /^[A-Za-z0-9_-]+$/.test(value))) {
-      const link = make('a', '打开会话');
+      const link = make('a', studioText('打开会话', 'Open session'));
       link.href = '/' + encodeURIComponent(row.environmentId) + '/' + encodeURIComponent(row.id);
       detail.append(link);
     }
@@ -321,7 +322,7 @@ export function createAgentGalaxy(make, states, canAnimate) {
       projectLabels = labels;
       nodes.clear();
       edges.clear();
-      const all = make('option','全部节点 · ' + rowsByKey.size);
+      const all = make('option',studioText('全部节点 · ', 'All · ') + rowsByKey.size);
       all.value = '';
       jump.replaceChildren(all);
       const entries = [...rowsByKey].sort((a,b) => Number(urgent(b[1])) - Number(urgent(a[1])) || compare(a[0],b[0]));

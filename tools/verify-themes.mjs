@@ -49,7 +49,8 @@ try {
     el.__reactFiber$fixture = { return: { memoizedProps: { row }, return:{memoizedProps:{data:[row,work]}} } };
   });
   // Supply the custom desktop URL only inside the expression's lexical scope.
-  const expression = buildEnhanceExpression(null, {});
+  const expression = buildEnhanceExpression(null);
+  await page.evaluate(()=>{document.documentElement.lang='zh-CN';});
   const mount = () => page.evaluate(source =>
     new Function('location', 'return ' + source)({ protocol: 't3code:', host: 'app', pathname: '/' }), expression);
   const dispose = () => page.evaluate(() => window['t3code-enhance-overlay'].dispose());

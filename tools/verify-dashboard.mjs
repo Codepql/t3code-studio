@@ -1,3 +1,4 @@
+import { rendererParts } from '../src/enhance/index.mjs';
 // Isolated renderer fixtures. Run with Playwright and Chrome, no live desktop data.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -25,7 +26,7 @@ function mount(dashboard, aggregate, appearance) {
       resetsAt: new Date(Date.now()+(i?93500000:5400000)).toISOString() })) };
   const agents = ['active','queued','approval','input'].map((status,i) => ({
     status, id:String(i), environmentId:'local', environment:i===2?'开发环境':'本地',
-    project:i===2?'dashboard':'t3code-zh-cn',
+    project:i===2?'dashboard':'t3code-studio',
     title:['检查历史记录的缓存读取量','生成中文词典','等待确认更新仪表盘的视觉设计并同步调整窄屏布局','选择当前项目的测试目录'][i],
   }));
   const activity = {counts:{active:1,queued:1,approval:1,input:1}, rows:agents, environments:[]};
@@ -33,8 +34,8 @@ function mount(dashboard, aggregate, appearance) {
     last:'2026-12-16T04:20:00Z', next:lastStatus?'2026-12-17T04:20:00Z':null});
   const stream = (...rows) => ({state:'ready', total:rows.length, rows});
   const tasks = [
-    {id:'local',label:'本地',scheduled:stream(task('每日翻译覆盖率检查','enabled','failed'),task('同步主题快照','enabled','succeeded')),
-      workflows:stream(task('桌面端预览','running'),task('词典构建','completed'))},
+    {id:'local',label:'本地',scheduled:stream(task('每日构建检查','enabled','failed'),task('同步主题快照','enabled','succeeded')),
+      workflows:stream(task('桌面端预览','running'),task('主题构建','completed'))},
     {id:'dev',label:'开发环境',scheduled:{state:'loading'},workflows:{state:'unavailable'}},
   ];
   function insightRows(days) {
@@ -71,15 +72,8 @@ try {
     document.querySelector('header').textContent='T3 Code   /   五视图验证 · 模拟数据';
   });
   await page.addScriptTag({content:`{
-    const createContextGauge = (${createContextGauge});
-    const createIsland = (${createIsland});
-    const createAgentGalaxy = (${createAgentGalaxy});
-    const createAmbientBackground = (${createAmbientBackground});
-    const createThemeLibrary = (${createThemeLibrary});
-    const createInsightReports = (${createInsightReports});
-    const showReportPoster = (${showReportPoster});
-    const createRunTracker = (${createRunTracker});
-    const islandCSS = ${JSON.stringify(islandCSS)};
+    const studioText = zh => zh;
+    ${rendererParts()}
     const appearance = (${createAppearance})(${JSON.stringify(themes)}, (${normalizeAppearance}), (${themeCSS}));
     (${mount})((${mountSessionDashboard}), (${aggregateInsights}), appearance);
   }`});
@@ -127,7 +121,7 @@ try {
     for(let i=0;i<5;i++){
       await tab(i);
       assert.ok((await content.innerText()).trim().length);
-      if(scenario!=='ready')assert.doesNotMatch(await content.innerText(),/GPT-5.4|每日翻译|确认更新/);
+      if(scenario!=='ready')assert.doesNotMatch(await content.innerText(),/GPT-5.4|每日构建|确认更新/);
     }
   }
   await page.click('.close');

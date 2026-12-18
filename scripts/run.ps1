@@ -18,7 +18,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if ($Mode -eq 'enhance') {
   try {
     $runtime = Get-Command node.exe -ErrorAction Stop
-    $cliScript = Join-Path $repoRoot 'bin\t3code-zh-CN.mjs'
+    $cliScript = Join-Path $repoRoot 'bin\t3code-studio.mjs'
     if ($InstallDir) {
       & $runtime.Source $cliScript enhance --install-dir $InstallDir | Out-Host
     } else {

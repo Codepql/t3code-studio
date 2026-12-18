@@ -1,12 +1,13 @@
+import { studioText } from '../overlay.mjs';
 // Pure helpers shared by the injected renderer and the offline package reader.
 export function createWorkspaceTools() {
-  const titles=['构建新功能','审查代码','修复问题','激发灵感'];
-  const subtitles=['拆解需求与实现步骤','定位风险与改进建议','追踪根因并快速修复','发散方向与方案对比'];
+  const titles=[studioText('构建新功能', 'Build a feature'),studioText('审查代码', 'Review code'),studioText('修复问题', 'Fix a bug'),studioText('激发灵感', 'Brainstorm')];
+  const subtitles=[studioText('拆解需求与实现步骤', 'Plan implementation'),studioText('定位风险与改进建议', 'Find risks'),studioText('追踪根因并快速修复', 'Trace and repair'),studioText('发散方向与方案对比', 'Compare ideas')];
   const prompts=[
-    '请先拆解以下需求，列出实现步骤和验证方式，再开始开发：',
-    '请审查以下代码，按严重程度列出风险和改进建议：',
-    '请给出复现步骤、定位根因并修复这个问题：',
-    '请提出三个不同的创意方向，说明各自的亮点和适用场景：',
+    studioText('请先拆解以下需求，列出实现步骤和验证方式，再开始开发：', 'Plan and verify the following feature before implementing it:'),
+    studioText('请审查以下代码，按严重程度列出风险和改进建议：', 'Review this code and rank risks by severity:'),
+    studioText('请给出复现步骤、定位根因并修复这个问题：', 'Reproduce, diagnose and fix this issue:'),
+    studioText('请提出三个不同的创意方向，说明各自的亮点和适用场景：', 'Suggest three ideas with strengths and use cases:'),
   ];
   const icons=['构建','审查','修复','灵感','终端','文档'];
   const defaults=titles.map((title,icon)=>({title,icon,prompt:prompts[icon],subtitle:subtitles[icon],hidden:false}));
@@ -18,7 +19,7 @@ export function createWorkspaceTools() {
     const values={
       用户名:config.nickname?.trim()||'朋友', 当前时间:now.toTimeString().slice(0,5),
       日期:now.toLocaleDateString('zh-CN'), 星期:'星期'+'日一二三四五六'[now.getDay()],
-      项目名称:project?.trim()||'当前项目', 时间问候:h<6?'夜深了':h<12?'早上好':h<18?'下午好':'晚上好',
+      项目名称:project?.trim()||studioText('当前项目', 'Current project'), 时间问候:h<6?studioText('夜深了', 'Working late'):h<12?studioText('早上好', 'Good morning'):h<18?studioText('下午好', 'Good afternoon'):studioText('晚上好', 'Good evening'),
     };
     return text=>String(text??'').replace(/\{([^{}]+)\}/g,(token,key)=>Object.hasOwn(values,key)?values[key]:token);
   }
