@@ -497,11 +497,11 @@ function Invoke-PetMenu {
     if ($key -eq 'return') { Return-T3; return }
     if ($key -eq 'peek') { if ($script:pet.inspect) { $petPopup.IsOpen=!$petPopup.IsOpen }; return }
     if ($key -in 'bar','round') { $script:round=$key -eq 'round'; Save-Position }
-    if ($key -in 'dashboard','settings') { Return-T3 }
+    if ($key -in 'dashboard','settings','sessions','tasks','next') { Return-T3 }
     Send-Pet $key
 }
 foreach ($entry in ([ordered]@{
-    'return'='返回 T3 Code';dashboard='星空驾驶舱';peek='迷你仪表盘';top='切换置顶'
+    'return'='返回 T3 Code';dashboard='星空驾驶舱';sessions='切换会话';next='下一个待处理';tasks='查看任务';outfit='切换装扮';peek='迷你仪表盘';top='切换置顶'
     motion='切换动画';bubble='悬停气泡';pass='鼠标穿透（从外观恢复）'
     larger='放大';smaller='缩小';settings='装扮与设置';bar='迷你条';round='能量球'
     rest='休息 30 分钟';hide='隐藏';off='关闭桌宠'

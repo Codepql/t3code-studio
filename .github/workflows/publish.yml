@@ -74,13 +74,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public
 
-      - name: Write summary
-        shell: bash
-        run: |
-          if [[ "${{ steps.version.outputs.exists }}" == "true" ]]; then
-            echo "### npm publish skipped" >> "$GITHUB_STEP_SUMMARY"
-            echo "\`${{ steps.version.outputs.name }}@${{ steps.version.outputs.number }}\` already exists on npm." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "### npm publish completed" >> "$GITHUB_STEP_SUMMARY"
-            echo "Published \`${{ steps.version.outputs.name }}@${{ steps.version.outputs.number }}\`." >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - name: Verify public npm availability
+        env:
+          ALREADY_PUBLISHED: ${{ steps.version.outputs.exists }}
+        run: node tools/public-release.mjs

@@ -415,6 +415,26 @@ export const panelCSS = dockWidth => `
     .status-dot[data-tone="warn"] { background: var(--enhance-warn); }
     .status-dot[data-tone="urgent"] { background: var(--enhance-danger); }
     .status-dot[data-tone="accent"] { background: var(--enhance-accent); }
+    .prompts-page :is(input,textarea,select) { color:var(--enhance-text); background:var(--enhance-bg);
+      border:1px solid var(--enhance-edge); border-radius:8px; font:inherit; padding:7px; box-sizing:border-box;
+      width:100%; min-width:0; margin:4px 0; }
+    .prompts-page textarea { resize:vertical; }
+    .prompts-page :is(input,textarea,select):focus-visible { outline:2px solid var(--enhance-accent); }
+    .prompts-page select { flex:1; max-width:100%; }
+    .prompts-page .choices { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+    .prompt-results .entry:first-child { flex:1; white-space:normal; overflow-wrap:anywhere; justify-content:start; text-align:start; }
+    .prompt-results .choices { border-top:1px solid var(--enhance-border); padding:4px 0; }
+    .prompts-page .entry[aria-pressed=true] { color:var(--enhance-accent); background:var(--enhance-fill); }
+    .prompt-vars label { overflow-wrap:anywhere; }
+    .session-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr)); gap:7px; }
+    .session-grid .agent-text { padding:9px; align-content:start; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr); }
+    .session-grid .card-head { flex-wrap:wrap; margin:0; }
+    .entry.session-pin { flex:none; font-size:16px; padding:3px 5px; }
+    .session-pin[aria-pressed=true] { color:var(--enhance-warn); }
+    .session-link { display:block; padding:4px 0; width:100%; color:var(--enhance-text); background:none;
+      border:0; cursor:pointer; font:inherit; text-align:start; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+    .session-link:hover { color:var(--enhance-accent); text-decoration:underline; }
+    .session-link:focus-visible { white-space:normal; overflow-wrap:anywhere; outline:2px solid var(--enhance-accent); }
     .agent-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
     .galaxy-toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
     .heat-frame { display: grid; grid-template-columns: 15px minmax(0,1fr); gap: 5px; }

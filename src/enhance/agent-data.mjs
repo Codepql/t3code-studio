@@ -7,15 +7,21 @@ export function readAgentActivity(sidebar, includeTopology = false, includeRecen
   let root = fiber;
   while (root?.return) root = root.return;
   if (root?.stateNode?.current && root.stateNode.current !== root) fiber = fiber.alternate;
-  const validThread = entry => typeof entry?.id === 'string' && typeof entry.environmentId === 'string' &&
+  const validThread = entry => typeof entry?.id === 'string' && entry.id && typeof entry.environmentId === 'string' && entry.environmentId &&
     typeof entry.hasPendingApprovals === 'boolean' && typeof entry.hasPendingUserInput === 'boolean' &&
-    Object.hasOwn(entry, 'archivedAt') && Object.hasOwn(entry, 'runtime') && Object.hasOwn(entry, 'latestRun');
+    entry.archivedAt !== undefined && [entry.runtime, entry.latestRun].every(value =>
+      value === null || (typeof value?.status === 'string' && value.status.length > 0));
   for (; fiber; fiber = fiber.return) {
     const caches = fiber.updateQueue?.memoCache?.data;
     if (!Array.isArray(caches)) continue;
-    const sidebarCache = caches.find(cache => Array.isArray(cache) && cache.length === 308 &&
-      Array.isArray(cache[28]) && Array.isArray(cache[29]) && cache[29].every(validThread));
-    if (!sidebarCache) continue;
+    // A changed compiler cache size is acceptable only when both list slots
+    // still exist and a unique, nonempty thread list proves the schema.
+    const candidates = caches.filter(cache => Array.isArray(cache) &&
+      Array.isArray(cache[28]) && Array.isArray(cache[29]) &&
+      (cache.length === 308 || cache[29].length > 0) && cache[29].every(validThread));
+    if (candidates.length > 1) return null;
+    if (!candidates.length) continue;
+    const [sidebarCache] = candidates;
     const metadata = caches.find(cache => Array.isArray(cache) && cache.length === 35 &&
       cache[24] instanceof Map && cache[25] instanceof Map && cache[26] instanceof Map);
     return summarize(sidebarCache[29], metadata);
@@ -25,7 +31,7 @@ export function readAgentActivity(sidebar, includeTopology = false, includeRecen
   function summarize(threads, metadata) {
     const active = new Set(['preparing', 'starting', 'connecting', 'running']);
     const counts = { approval: 0, input: 0, active: 0, queued: 0 };
-    const rows = [], recent = [];
+    const rows = [], recent = [], sessions = new Map();
     const seen = new Set();
     for (const thread of threads) {
       if (thread.archivedAt !== null || !thread.id || !thread.environmentId) continue;
@@ -35,7 +41,9 @@ export function readAgentActivity(sidebar, includeTopology = false, includeRecen
       else if (thread.hasPendingUserInput || thread.pendingSubagentRequest === 'user_input') status = 'input';
       else if (runtime === 'queued' || (latest === 'queued' && (!runtime || runtime === 'idle'))) status = 'queued';
       else if (thread.remoteWorking || active.has(runtime) || (!runtime && active.has(latest))) status = 'active';
-      else if (includeRecent && ['failed','completed'].includes(latest)) status = latest;
+      else if (includeRecent && ['failed','completed'].includes(latest) &&
+          !thread.latestRunStopRequested && !thread.source?.latestRunStopRequested) status = latest;
+      else if (includeRecent) status = 'idle';
       else continue;
       const key = JSON.stringify([thread.environmentId, thread.id]);
       if (seen.has(key)) continue;
@@ -54,7 +62,10 @@ export function readAgentActivity(sidebar, includeTopology = false, includeRecen
       };
       if (includeRecent) {
         const run = thread.latestRun;
-        recent.push({ ...row, run:run?.runId ?? run?.startedAt, started:Date.parse(run?.startedAt), ended:Date.parse(run?.completedAt ?? run?.endedAt) });
+        const detail = { ...row, run:thread.runtime?.activeRunId || run?.runId || run?.startedAt || null,
+          started:Date.parse(run?.startedAt), ended:Date.parse(run?.completedAt ?? run?.endedAt) };
+        sessions.set(key, detail);
+        if (status !== 'idle') recent.push(detail);
       }
       if (Object.hasOwn(counts,status)) rows.push(row);
     }
@@ -94,6 +105,6 @@ export function readAgentActivity(sidebar, includeTopology = false, includeRecen
     const environments = metadata?.[24] instanceof Map ? [...metadata[24]]
       .filter(([id, label]) => typeof id === 'string' && id && typeof label === 'string')
       .map(([id, label]) => ({ id, label })) : [];
-    return { counts, rows, environments, ...(includeRecent ? { recent } : {}), ...(includeTopology ? { topology } : {}) };
+    return { counts, rows, environments, ...(includeRecent ? { recent, sessions } : {}), ...(includeTopology ? { topology } : {}) };
   }
 }

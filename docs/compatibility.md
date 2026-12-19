@@ -1,9 +1,10 @@
 # 兼容矩阵与验收记录
 
-2026-12-18 · Studio 版本为 `0.2.3`。下方历史结论不可用于判定 Studio 兼容性。
+当前 Studio 版本为 `0.2.4`。各版本的验证结果独立记录。
 
 | 插件 | 宿主 | 资源往返 | 原生语言、快捷键、主题、更新重启 |
 | --- | --- | --- | --- |
+| Studio v0.2.4 | Windows 0.1.16，构建 `64fe9a63cd58` | 隔离副本 check、apply、upgrade、restore 通过，原始及还原 SHA256 均为 `061ad6b147332a20af923c9a2a8f7ec97868912e6eba9c861cf58819fd82af07` | [17 个场景](plan/v0.2.4/ACCEPTANCE.md)待验收 |
 | Studio v0.2.3 | Windows 0.1.16，构建 `64fe9a63cd58` | check、apply、upgrade、restore 通过，原始及还原 SHA256 均为 `061ad6b147332a20af923c9a2a8f7ec97868912e6eba9c861cf58819fd82af07` | 待实机验收 |
 
 用户可运行 `node tools/verify-studio-copy.mjs "<未安装补丁的官方安装目录>"`。脚本只复制两个 ASAR 到临时目录，针对副本执行 check、apply、upgrade、restore，输出构建号和还原前后摘要。桌面交互需单独验收。

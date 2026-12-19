@@ -9,6 +9,9 @@
 | 语言偏好、胶囊折叠状态 | 浏览器 `localStorage`：`t3code-enhance:language`、`t3code-enhance:usage-collapsed` | 否 |
 | 外观与主题偏好 | `localStorage`：`t3code-enhance:appearance`、`t3code-enhance:theme-library` | 否 |
 | 完成提示音去重记录 | `localStorage`：`t3code-enhance:played-runs`（仅保存会话标识和轮次标识） | 否 |
+| 最近提醒 | 仅本窗口内存中保存最近 50 条的定位键、状态、时间和已读标记，刷新清空 | 否 |
+| 收藏会话 | 本地存储 `t3code-enhance:session-pins-v1` 保存环境及会话标识 | 否 |
+| 提示词库 | 本地存储 `t3code-enhance:prompt-library-v1` 保存模板、分类与收藏。变量值仅在使用时填入，复制或追加到草稿后由剪贴板或宿主管理 | 否 |
 | 本地壁纸 | IndexedDB 数据库 `t3code-enhance-wallpaper`，图片在本机缩放后以 WebP 保存 | 否 |
 | 安装状态与原始备份 | CLI 数据目录（默认 `~/.t3/studio`），含 `state.json` 与 `backups/<sha256>.server.asar` | 否 |
 | 桌面悬浮窗位置与透明度 | 数据目录下 `monitor-position.json` | 否 |
@@ -35,6 +38,7 @@
 - 运行阶段（`idle`、`active`、`thinking`、`output`、`command`、`agents`、`approval`、`input`、`queued`、`completed`、`failed`、`stopped`）
 - 已运行耗时
 - 活动会话数量
+- Windows 自定义桌宠在换图或建立连接时通过本机接口接收重新编码的 PNG 像素，不传文件路径。单图按静态帧处理，精灵图集按 8 列播放。
 - 开发版还同步主题的背景、正文、次要文字、强调色和缓存色，以及动效档位和波形类型。仅接受六位十六进制颜色与预设选项，不传壁纸或文件路径。
 
 启用完整仪表盘后可选在本机同步项目名、模型和用量。桌宠气泡仅携带提醒编号及展示文字，编号和会话的对应关系留在页面内存中。不会把这些数据发送至外网。缺少可信实时输出计数时，悬浮窗和面板只显示「活动动画 / 生成速率暂无数据」，不会伪造速率。
@@ -42,7 +46,7 @@
 ## 导出与分享的脱敏范围
 
 - 普通主题只导出外观。选择「分享主题和快捷卡片」会附带标题、文案与快捷提示词。导出排除照片、昵称、副本与常见绝对路径，仍需人工检查提示词中的隐私。
-- `studio-private.json` 是私人配置备份。包含 Studio 的语言、外观、工作空间、主题库、快捷卡片、桌宠图片、提醒与折叠等偏好，不包含运行记录、对话、凭据、IndexedDB 本地壁纸原图、窗口位置或安装备份。
+- `studio-private.json` 是私人配置备份。包含 Studio 的语言、外观、工作空间、主题库、快捷卡片、桌宠图片、提醒与折叠等偏好，不包含独立提示词库、收藏会话、最近提醒、运行记录、对话、凭据、IndexedDB 本地壁纸原图、窗口位置或安装备份。
 - Markdown 仅包含日期、分桶会话数、Token、估算费用、节省金额与允许的模型名，不附原始会话和环境标签。
 
 - **任务战报 / 回顾 PNG**：使用独立数值模板，只绘制固定标题、字段标签与已经核实的数值；预览默认不包含项目名、路径、账号、代码或对话内容。只有用户主动保存或另存时才写入所选位置。

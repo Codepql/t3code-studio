@@ -1,3 +1,7 @@
+import { createPromptLibrary } from './preferences/prompt-library.mjs';
+import { createSessionBoard } from './session-board.mjs';
+import { releaseStatus } from './release-status.mjs';
+import { createSessionInbox } from './session-inbox.mjs';
 import { backupControls, usageWarning, usageMarkdown, entryCSS, panelCSS, createRehearsal, drawHistory, renderTasks } from './renderer-parts.mjs';
 import { studioText } from './overlay.mjs';
 import { createCapy, capySheet } from './design/capy.mjs';
@@ -225,10 +229,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   const petButton = make('button',studioText('桌面宠物', 'Desktop pet'),'entry monitor-button pet-entry');
   petButton.prepend(icon('paw'));
   const pages = {};
-  const triggers = {theme:themeButton,appearance:appearanceButton,pet:petButton};
+  const promptsButton = make('button',studioText('提示词','Prompts'),'entry monitor-button');
+  const triggers = {theme:themeButton,appearance:appearanceButton,pet:petButton,prompts:promptsButton};
   for(const [key,button] of Object.entries(triggers)){
     button.type='button';
-    button.hidden=key!=='pet'&&!appearance;
+    button.hidden=['theme','appearance'].includes(key)&&!appearance;
     const page=pages[key]=make('div','','settings-page '+key+'-page');
     page.id='dashboard-settings-'+key;
     page.setAttribute('role','region');
@@ -236,6 +241,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     button.setAttribute('aria-controls',page.id);
     settings.append(page);
   }
+  guard('prompts',() => createPromptLibrary(pages.prompts,make,() => activeForm));
   pages.appearance.append(language);
   if(locale?.restart)backupControls(pages.appearance,make,locale.restart);
   let activePage, settingsActions, settingsNotice;
@@ -257,7 +263,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       page.hidden=key!==activePage;
       triggers[key].setAttribute('aria-expanded',String(!page.hidden));
     }
-    if(settingsActions)settingsActions.hidden=!open||open==='pet';
+    if(settingsActions)settingsActions.hidden=!['theme','appearance'].includes(open);
     settings.scrollTop=0;
   }
   showSettings(false);
@@ -559,6 +565,15 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   let latestVersion, installing = false, closeTimer;
   install.addEventListener('click', async event => {
     if (!event.isTrusted || !canInstall || installing || request || release.hidden) return;
+    const selected = latestVersion;
+    await checkVersion(true);
+    if (!panelHost.isConnected || !latestVersion) return;
+    if (selected !== latestVersion) {
+      showVersion(null);
+      message.textContent = studioText('最新版本已变化，请重新检查。','Version changed. Check again.');
+      syncUpdateVisibility();
+      return;
+    }
     installing = true;
     install.disabled = check.disabled = true;
     install.textContent = studioText('正在下载…', 'Downloading…');
@@ -618,10 +633,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   }
   function showVersion(version) {
     latestVersion = version;
-    const newer = version.localeCompare(packageVersion, 'en', { numeric: true }) > 0;
+    const newer = Boolean(version);
     release.hidden = !newer;
     command.hidden = true;
-    versionLabel.textContent = studioText('新版 v', 'New v') + version;
+    versionLabel.textContent = newer ? studioText('新版 v','New v') + version : '';
     for (const button of [inline.button, sidebar.button]) {
       button.toggleAttribute('data-update', newer);
       if (newer) button.setAttribute('aria-description', 'Studio v' + version + studioText(' 可更新', ' available'));
@@ -634,6 +649,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     if (request || installing) return;
     const controller = new AbortController();
     request = controller;
+    showVersion(null);
     const timeout = setTimeout(() => controller.abort(), 8000);
     check.disabled = true;
     install.disabled = true;
@@ -646,20 +662,26 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       const response = await fetch('https://registry.npmjs.org/t3code-studio/latest', {
         cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal,
       });
-      if (!response.ok) throw Error();
-      const { version } = await response.json();
+      const meta = response.ok ? await response.json() : null;
       if (request !== controller) return;
-      if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)) throw Error();
-      message.textContent = manual ? (version === packageVersion ? studioText('Studio已是最新版 v', 'Up to date v') + version :
-        studioText('本地 v', 'Local v') + packageVersion + studioText(' · npm 最新版 v', ' · npm v') + version) : '';
-      showVersion(version);
-    } catch {
-      if (!manual || request !== controller) return;
-      const npm = make('a', studioText('前往 npm 查看版本', 'Open npm'));
-      npm.href = 'https://www.npmjs.com/package/t3code-studio';
-      npm.target = '_blank';
-      npm.rel = 'noopener noreferrer';
-      message.replaceChildren(studioText('检查失败，', 'Check failed,'), npm);
+      if (!response.ok && response.status !== 404) throw Error();
+      const state = response.status === 404 ? 'missing' : releaseStatus(meta,packageVersion);
+      const labels = {
+        newer:studioText('可更新至 v','Update available v') + meta?.version,
+        current:studioText('已是最新版 v','Up to date v') + packageVersion,
+        ahead:studioText('本地版本较新，无需降级。','Local version is newer. No downgrade needed.'),
+        missing:studioText('npm 未查到此包，请稍后重试。','Package not found on npm. Retry later.'),
+        unavailable:studioText('暂无可安装的稳定版。','No installable stable release yet.'),
+      };
+      message.textContent = manual ? labels[state] : '';
+      showVersion(state === 'newer' ? meta.version : null);
+    } catch (error) {
+      if (request !== controller) return;
+      message.textContent = !manual ? '' : controller.signal.aborted ?
+        studioText('检查超时，请重试。','Request timed out. Retry.') : error instanceof SyntaxError ?
+        studioText('暂无可安装的稳定版。','No installable stable release yet.') :
+        studioText('无法连接 npm，请检查网络后重试。','Unable to reach npm. Check your connection and retry.');
+      showVersion(null);
     } finally {
       clearTimeout(timeout);
       if (request === controller) {
@@ -680,12 +702,20 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   monitorStatus.hidden = true;
   const monitorSection = make('div', '', 'monitor-section');
 
-  monitorSection.append(petButton, monitorButton, monitorStatus);
+  monitorSection.append(promptsButton,petButton, monitorButton, monitorStatus);
   let monitorOwner, monitorActive = false, monitorBusy = false, monitorDisposed = false;
   let desiredMonitor=false;
-  const capy=guard('pet', () => createCapy({make,container:pages.pet,desktop:!!updater?.monitor,sheet:capySheet,saved:()=>workspace?.savedLook(),
+  const capy=guard('pet', () => createCapy({make,openTarget,container:pages.pet,desktop:!!updater?.monitor,sheet:capySheet,saved:()=>workspace?.savedLook(),
     still:()=>reducedMotion.matches||(!monitorActive&&!document.hasFocus())||appearance?.saved?.motion==='zen',
     connect(value){desiredMonitor=value;updateMonitorControls();void reconcileMonitor();},
+    shortcut(action) {
+      if (action === 'tasks') openView('tasks');
+      else {
+        filter = 'all';
+        openView('activity','list');
+        if (action === 'next') sessions.next(activity,run.key);
+      }
+    },
     dashboard(edit){
       if(trigger && mode!=='full')dismiss();
       if(!trigger)toggle(sidebar.button);
@@ -713,8 +743,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     const motion = document.hidden || !document.hasFocus() || reducedMotion.matches || value.effects?.flow === false ? 'zen' : value.motion ?? 'pro';
     return [...colors,motion,signalMode].join('|');
   }
+  let sentImage = '';
   async function monitorRequest(action, sample, active = 0) {
     const owner = monitorOwner;
+    if (action !== 'sample') sentImage = '';
+    const source = sample && capy.custom || '';
     if (!owner) return false;
     const headers = { 'X-T3ZH-Key': updater.token, 'X-T3ZH-Lang':locale?.lang??'zh-CN', 'X-T3ZH-Monitor': owner, 'X-T3ZH-Action': action };
     if (sample) {
@@ -726,10 +759,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       if (style) headers['X-T3ZH-Style'] = style;
     }
     try {
+      const body = source && sentImage !== source ? await capy.desktopSheet(source) : undefined;
+      if (sample && (monitorDisposed || source !== (capy.custom || ''))) return true;
       const response = await fetch('http://127.0.0.1:' + updater.port + '/monitor', {
         method: 'POST', redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer',
-        headers, signal: AbortSignal.timeout(action === 'open' ? 8000 : 3400), keepalive: action === 'close',
+        headers, body, signal: AbortSignal.timeout(action === 'open' ? 8000 : 3400), keepalive: action === 'close',
       });
+      if (response.ok && sample && !monitorDisposed) sentImage = source;
       const command=response.headers.get('X-T3ZH-Pet');
       if(command&&response.ok&&!monitorDisposed)capy.command(command);
       return response.ok;
@@ -763,10 +799,15 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     syncTimer();
     void reconcileMonitor();
   };
-  let previousSessions;
+  const inbox = createSessionInbox();
+  const sessions = createSessionBoard(make,pill,inbox,openTarget,() => { rendered = null; update(); },updateMonitorControls);
   function pushMonitor(sample, state, usage, composer, extra={}) {
     const count = state?.counts;
     const total = (count?.active ?? 0) + (count?.queued ?? 0) + (count?.approval ?? 0) + (count?.input ?? 0);
+    const runRecord = sample.runId && composer?.activeThreadRuns?.find?.(item => item.runId === sample.runId);
+    const startTime = Date.parse(runRecord?.startedAt), endTime = Date.parse(runRecord?.completedAt ?? runRecord?.endedAt);
+    if (Number.isFinite(startTime) && endTime >= startTime) extra.duration = (endTime - startTime) / 1000;
+    extra.alerts = inbox.collect(state, { ...sample, started:startTime, ended:endTime }, capy.minSeconds);
     if(capy.enabled){
       if(capy.wantsToday){
         const now=new Date(), day=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
@@ -778,21 +819,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
             extra.today=entries.reduce((sum,r)=>sum+r.totalTokens,0);
         }
       }
-      const previous=previousSessions;
-      previousSessions=new Map();
-      for(const row of state?.recent??[]){
-        const key=JSON.stringify([row.environmentId,row.id]);
-        const prior=previous?.get(key);
-        previousSessions.set(key,{status:row.status,run:row.run});
-        if(prior?.status===row.status&&prior.run===row.run)continue;
-        if(!prior&&!['approval','input'].includes(row.status))continue;
-        const event=({approval:'wait',input:'wait',failed:'fail',completed:'done'})[row.status];
-        if(!event || (extra.alert && (event==='done'||extra.alert.event!=='done')))continue;
-        extra.alert={key,event,duration:row.ended>=row.started?(row.ended-row.started)/1000:0};
-      }
-      const recent=composer?.activeThreadRuns?.find?.(r=>r.runId===sample.runId);
-      const start=Date.parse(recent?.startedAt),end=Date.parse(recent?.completedAt??recent?.endedAt);
-      if(Number.isFinite(start)&&end>=start)extra.duration=Math.floor((end-start)/1000);
+      const recent=runRecord;
       if(recent)extra.recent=({completed:studioText('已完成', 'Completed'),failed:studioText('失败', 'Failed'),interrupted:studioText('已停止', 'Stopped'),cancelled:studioText('已取消', 'Cancelled'),running:studioText('运行中', 'Running')})[recent.status];
       guard('pet', () => capy.sample(sample,count?total:null,usage,extra));
     }
@@ -811,6 +838,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     });
   }
   function closeDesktopMonitor() {
+    inbox.reset();
+    inbox.clear();
     if (!monitorOwner) return;
     monitorDisposed = true;
     monitorActive = false;
@@ -822,7 +851,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   root.append(make('style', style + islandCSS + panelCSS(dockWidth)), panel);
 
   const scrollPositions = new Map();
-  let galaxy, showGalaxy = false;
+  let galaxy, agentMode = 'list';
   function closeGalaxy() {
     galaxy?.closeExpanded(false);
     galaxy?.pause();
@@ -1009,48 +1038,135 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   let filter='all';
   function sessionFilters() {
     const group=make('div','','choices');
-    for(const [key,label] of [['all',studioText('全部','All')],['pending',studioText('待处理','Pending')],['running',studioText('在途','Running')],['failed',studioText('报错','Failed')],['completed',studioText('已完成','Done')]]){
+    for(const [key,label] of [['all',studioText('全部','All')],['pins',studioText('收藏','Pinned')],['pending',studioText('待处理','Pending')],['running',studioText('在途','Running')],['failed',studioText('报错','Failed')],['completed',studioText('已完成','Done')]]){
       const button=make('button',label,'entry');
       button.type='button';
       button.dataset.focusKey='filter-'+key;
       button.setAttribute('aria-pressed',String(key===filter && view==='activity'));
-      button.onclick=()=>{filter=key;showGalaxy=false;closeGalaxy();view=fullView='activity';update();};
+      button.onclick=()=>{filter=key;if(agentMode!=='board')agentMode='list';closeGalaxy();view=fullView='activity';update();};
       group.append(button);
     }
     content.append(group);
   }
-  function renderActivity() {
-    sessionFilters();
-    if (!activity) {
-      closeGalaxy();
-      content.append(emptyBox(studioText('当前桌面尚未提供可读取的会话状态。', 'Session status unavailable.')));
-      return;
+  function openView(page, section) {
+    if (trigger && mode !== 'full') dismiss();
+    if (!settings.hidden) showSettings(false);
+    if (section) { agentMode = section; closeGalaxy(); }
+    view = fullView = page;
+    if (!trigger) toggle(sidebar.button);
+    else { update(); panel.focus({preventScroll:true}); }
+  }
+  function openTarget(key, recordId, pendingOnly = false) {
+    const record = inbox.records.find(item => item.id === recordId);
+    if (record) record.read = true;
+    if (key === 'inbox') { openView('activity','inbox'); content.scrollTop = 0; return; }
+    // Only activate a live, exact host link. Never synthesize a document navigation.
+    let target;
+    try { target = readActivity(sidebar.host.parentElement,false,true)?.sessions?.get(key); } catch {}
+    if (target && (!pendingOnly || ['approval','input'].includes(target.status)) && [target.environmentId,target.id].every(id => /^[A-Za-z0-9_-]+$/.test(id))) {
+      const href = '/' + target.environmentId + '/' + target.id;
+      if (location.pathname === href) {
+        updateMonitorControls(studioText('已在当前会话。','Already in this session.'));
+        update();
+        return;
+      }
+      const link = [...sidebar.host.parentElement.querySelectorAll('a')].find(node =>
+        node.pathname === href && node.protocol === location.protocol && node.host === location.host && !node.target);
+      if (link) {
+        updateMonitorControls();
+        link.click();
+        link.focus();
+        update();
+        return;
+      }
     }
+    if (recordId != null || !key) openView('activity','inbox');
+    else if (!trigger) openView('activity','list');
+    else update();
+    updateMonitorControls(studioText('会话已不可用，请在侧栏确认会话仍可见。','Session unavailable. Check that it is visible in the sidebar.'));
+  }
+  function renderInbox(meta) {
+    const card = make('section','','bento-card');
+    const header = make('div','','card-head');
+    const unread = inbox.records.filter(item => !item.read).length;
+    const clear = make('button',studioText('清空记录','Clear history'),'entry');
+    clear.type = 'button';
+    clear.dataset.focusKey = 'clear-history';
+    clear.disabled = !inbox.records.length;
+    clear.onclick = () => { inbox.clear(); update(); root.querySelector('[data-focus-key="agent-inbox"]')?.focus(); };
+    header.append(pill(unread + studioText(' 条未读',' unread')),clear);
+    card.append(header,make('p',studioText('仅保留本窗口最近 50 条，刷新清空。','Last 50 in this window. Cleared on reload.'),'footnote'));
+    if (!inbox.records.length) card.append(emptyBox(studioText('本窗口暂未记录到提醒。','No alerts in this window yet.')));
+    const items = make('ul','','agent-list');
+    for (const item of inbox.records) {
+      const row = activity?.sessions?.get(item.key);
+      const info = meta[item.status];
+      const line = make('li'), text = make('div','','agent-text');
+      const mark = make('span','','agent-icon');
+      mark.dataset.tone = info.tone;
+      mark.append(icon(({failed:'close',completed:'context'})[item.status] ?? item.status));
+      const button = make('button',row?.title || studioText('会话不可用','Session unavailable'),'session-link');
+      button.type = 'button';
+      button.dataset.focusKey = 'alert-' + item.id;
+      button.title = button.textContent;
+      button.onclick = () => openTarget(item.key,item.id);
+      const minutes = Math.max(0,Math.floor((Date.now()-item.time)/60000));
+      const relative = minutes ? minutes + studioText(' 分钟前','m ago') : studioText('刚刚','Just now');
+      const time = make('small',(item.observed ? studioText('观察于 ','Seen ') : '') + relative);
+      time.title = new Date(item.time).toLocaleString();
+      const current = !row ? studioText('当前状态未知','Current state unknown') :
+        row.status === item.status ? '' : ['idle','failed','completed'].includes(row.status) ?
+          studioText('当前已结束','Now ended') : studioText('当前 · ','Now · ') + meta[row.status].label;
+      text.append(pill((item.read ? '' : '● ') + info.label,info.tone),button,time);
+      if (current) text.append(make('small',current));
+      line.append(mark,text);
+      items.append(line);
+    }
+    card.append(items);
+    content.append(card);
+  }
+  function renderActivity() {
     const meta = {
       approval: { label: studioText('等待审批', 'Approval'), tone: 'urgent' },
       input: { label: studioText('等待输入', 'Input needed'), tone: 'warn' },
       active: { label: studioText('运行中', 'Running'), tone: 'ok' },
       queued: { label: studioText('排队中', 'Queued'), tone: 'normal' },
     };
+    Object.assign(meta,{failed:{label:studioText('报错','Failed'),tone:'urgent'},completed:{label:studioText('已完成','Done'),tone:'ok'}});
     const switcher = make('div', '', 'galaxy-toolbar');
     switcher.setAttribute('role', 'group');
     switcher.setAttribute('aria-label', studioText('Agent 视图', 'Agent view'));
-    for (const [label, graph] of [[studioText('列表', 'List'), false], [studioText('星系', 'Galaxy'), true]]) {
-      const button = make('button', label, 'entry');
+    for (const [section,label] of [['list',studioText('列表','List')],['board',studioText('看板','Board')],['galaxy',studioText('星系','Galaxy')],
+      ['inbox',studioText('最近提醒','Recent alerts')]]) {
+      const button = make('button',label,'entry');
       button.type = 'button';
-      button.dataset.focusKey = 'agent-' + label;
-      button.setAttribute('aria-pressed', String(showGalaxy === graph));
+      button.dataset.focusKey = 'agent-' + section;
+      button.setAttribute('aria-pressed', String(agentMode === section));
       button.onclick = () => {
-        if (showGalaxy === graph) return;
-        if (!graph) closeGalaxy();
-        if(graph)filter="all";
-        showGalaxy = graph;
+        if (agentMode === section) return;
+        closeGalaxy();
+        filter = 'all';
+        agentMode = section;
         update();
+        content.scrollTop = 0;
       };
       switcher.append(button);
     }
     content.append(switcher);
-    if (showGalaxy) {
+    if (agentMode === 'inbox') return renderInbox(meta);
+    if (!activity) {
+      closeGalaxy();
+      content.append(emptyBox(studioText('当前桌面尚未提供可读取的会话状态。','Session status unavailable.')));
+      return;
+    }
+    const next = make('button',studioText('下一个待处理','Next pending'),'entry');
+    next.type = 'button';
+    next.dataset.focusKey = 'next-session';
+    next.disabled = !(activity.counts.approval + activity.counts.input);
+    next.onclick = () => sessions.next(activity,run.key);
+    switcher.append(next);
+    if (agentMode !== 'galaxy') sessionFilters();
+    if (agentMode === 'galaxy') {
       const rows = activity.topology ?? activity.rows;
       if (!rows.length) {
         closeGalaxy();
@@ -1066,8 +1182,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       return;
     }
     const kpiRow = make('div', '', 'kpi-row');
-    for (const [key, info] of Object.entries(meta)) {
-      const count = activity.counts[key];
+    for (const [key,count] of Object.entries(activity.counts)) {
+      const info = meta[key];
       const box = make('div', '', 'kpi-box');
       if (count) box.dataset.status = key;
       const label = make('span', '', 'kpi-label');
@@ -1079,14 +1195,20 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     }
     content.append(kpiRow);
     const statesByFilter={pending:['approval','input'],running:['active','queued'],failed:['failed'],completed:['completed']};
-    const visibleRows=(activity.recent??activity.rows).filter(row=>filter==='all'||statesByFilter[filter]?.includes(row.status));
-    Object.assign(meta,{failed:{label:studioText('报错','Failed'),tone:'urgent'},completed:{label:studioText('已完成','Done'),tone:'ok'}});
+    meta.idle = { label:studioText('空闲','Idle'), tone:'normal' };
+    const visibleRows = [...activity.sessions.values()].filter(row => {
+      if (filter === 'pins') return sessions.isPinned(row);
+      if (filter !== 'all') return statesByFilter[filter]?.includes(row.status);
+      if (sessions.isPinned(row)) return true;
+      return agentMode === 'board' ? Object.hasOwn(activity.counts,row.status) : row.status !== 'idle';
+    });
     if (!visibleRows.length) {
       content.append(emptyBox(studioText('当前没有运行中或等待处理的会话。', 'No active or pending sessions.')));
       return;
     }
-    for (const [title, states] of [[studioText('需要你处理', 'Needs attention'), ['approval', 'input']], [studioText('执行队列', 'Queue'), ['active', 'queued']], [studioText('结果','Results'),['failed','completed']]]) {
-      const rows = states.flatMap(status => visibleRows.filter(row => row.status === status));
+    if (agentMode === 'board') { content.append(sessions.board(visibleRows,meta)); return; }
+    for (const [title, states] of [[studioText('收藏置顶','Pinned'),null],[studioText('需要你处理', 'Needs attention'), ['approval', 'input']], [studioText('执行队列', 'Queue'), ['active', 'queued']], [studioText('结果','Results'),['failed','completed']]]) {
+      const rows = states ? states.flatMap(status => visibleRows.filter(row => row.status === status && !sessions.isPinned(row))) : visibleRows.filter(sessions.isPinned);
       if (!rows.length) continue;
       const card = make('div', '', 'bento-card');
       const head = make('div', '', 'card-head');
@@ -1103,11 +1225,12 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         const name = make(canOpen ? 'a' : 'span', task.title);
         name.title = task.title;
         if (canOpen) {
+          name.onclick = event => { event.preventDefault(); openTarget(JSON.stringify([task.environmentId,task.id])); };
           name.href = '/' + encodeURIComponent(task.environmentId) + '/' + encodeURIComponent(task.id);
           name.dataset.focusKey = JSON.stringify(['agent', task.environmentId, task.id]);
         }
         text.append(name, make('small', task.project + ' · ' + task.environment));
-        line.append(mark, text, pill(info.label, info.tone));
+        line.append(mark, text, pill(info.label, info.tone),sessions.pin(task));
         items.append(line);
       }
       card.append(head, items);
@@ -1626,26 +1749,27 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       !element.closest('[role="dialog"]') && visible(element));
     if (menu && sidebar.host.parentElement !== menu) menu.prepend(sidebar.host);
     else if (!menu) sidebar.host.remove();
-    try { activity = readActivity?.(menu, Boolean(trigger) && view === 'activity' && showGalaxy, capy.enabled || Boolean(trigger)) ?? null; }
+    try { activity = readActivity?.(menu, Boolean(trigger) && view === 'activity' && agentMode === 'galaxy', true) ?? null; }
     catch { activity = null; }
     tasks = taskBoard?.setEnvironments(trigger && view === 'tasks' ? activity?.environments ?? [] : []) ?? [];
     insights = insightsBoard?.setEnvironments((trigger && view === 'insights') || capy.wantsToday ? activity?.environments ?? [] : [], trigger && view === 'insights' ? insightsDays : 7) ?? [];
     const pending = activity ? activity.counts.approval + activity.counts.input : 0;
     const running = activity ? activity.counts.active + activity.counts.queued : 0;
-    const nextSidebarKey = pending + ':' + running;
+    const nextSidebarKey = !activity ? 'unknown' : pending + ':' + running;
     if (nextSidebarKey !== sidebarKey) {
       sidebarKey = nextSidebarKey;
       const badges = [];
+      if (!activity) badges.push(make('span',studioText('暂不可用','Unavailable'),'counter'));
       if (pending) badges.push(make('span', studioText('待处理 ', 'Pending ') + pending, 'counter urgent'));
       if (running) {
         const runBadge = make('span', '', 'counter running');
         runBadge.append(make('span', '', 'pulse-dot'), studioText('在途 ', 'Running ') + running);
         badges.push(runBadge);
       }
-      for(const badge of badges)badge.onclick=event=>{
+      for(const badge of activity ? badges : [])badge.onclick=event=>{
         event.stopPropagation();
         filter=badge.classList.contains('urgent')?'pending':'running';
-        showGalaxy=false;
+        agentMode='list';
         view=fullView='activity';
         if(!trigger)toggle(sidebar.button);else update();
       };
@@ -1671,8 +1795,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     const before = previousRun.key;
     run = trackRun(composer, timeline, activity);
     ambient?.state(before === run.key && ['active','thinking','output','command','agents'].includes(run.phase));
-    if (monitorActive||capy.enabled) pushMonitor(sampleMonitorRun(composer, timeline, activity), activity,data,composer,monitorMeta);
-    if (run.phase === 'completed' && (previousRun.phase !== 'completed' ||
+    pushMonitor(sampleMonitorRun(composer, timeline, activity), activity,data,composer,monitorMeta);
+    if (activity && run.phase === 'completed' && (previousRun.phase !== 'completed' ||
         previousRun.key !== run.key || previousRun.runId !== run.runId)) {
       completionSound(run.key, run.runId);
     }
@@ -1680,9 +1804,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     if (!composing || before !== run.key) renderInline();
     if (!trigger) return;
     const scope = JSON.stringify([mode, view, view === 'insights' ? insightsDays : ['overview', 'history'].includes(view) ? data?.threadKey ?? location.pathname : null]);
-    const payload = view === 'activity' ? activity : view === 'tasks' ? tasks : view === 'insights' ? insights : data;
+    const payload = view === 'activity' ? [activity,activity?.sessions && [...activity.sessions.values()]
+      .filter(row => row.status === 'idle' && sessions.isPinned(row))] : view === 'tasks' ? tasks : view === 'insights' ? insights : data;
     const signal = view === 'overview' && mode === 'full' ? [run.phase, run.label] : null;
-    const key = JSON.stringify([Boolean(current), scope, filter, payload, signal, view === 'activity' && showGalaxy]);
+    const key = JSON.stringify([Boolean(current), scope, filter, payload, signal, view === 'activity' && [agentMode, agentMode === 'board' && Math.floor(Date.now()/10000), agentMode === 'inbox' && [inbox.records, Math.floor(Date.now()/60000)]]]);
     if (key !== rendered) {
       const preserve = scope === scrollKey;
       if (!preserve && scrollKey) {
@@ -1787,7 +1912,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         composer = props;
         timeline = items;
       },capy.wantsTokens);
-      snapshot = readActivity?.(sidebar.host.parentElement, false, capy.enabled);
+      snapshot = readActivity?.(sidebar.host.parentElement, false, true);
     } catch { /* A hidden or suspended host may have no current state. */ }
     insights=insightsBoard?.setEnvironments(capy.wantsToday?snapshot?.environments??[]:[],7)??[];
     pushMonitor(sampleMonitorRun(composer, timeline, snapshot), snapshot, usage,composer,monitorMeta);
@@ -1798,6 +1923,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       return;
     }
     const needed = !document.hidden || monitorActive;
+    if (!needed) { inbox.reset(); sampleMonitorRun(null); }
     if (needed && !timer) timer = setInterval(() => guard('poll', poll), document.hidden || !document.hasFocus() ? 2500 : reducedMotion.matches ? 1200 : 750);
     else if (!needed && timer) { clearInterval(timer); timer = undefined; }
   }

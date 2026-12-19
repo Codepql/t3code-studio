@@ -71,9 +71,12 @@ export function createCapyMessages() {
       if(seen.size>384)seen.delete(seen.values().next().value);
       events.push(key);
     }
-    if(same&&prior.phase!==run.phase&&run.phase==='failed')once('fail');
-    if(same&&prior.phase!==run.phase&&run.phase==='completed'&&(extra.duration??prior.time??0)>=prefs.minSeconds)once('done');
-    if(continuous&&waiting&&(!same||!prior.waiting))once('wait');
+    // A dashboard batch (including an empty baseline) owns all session notifications.
+    if (!extra.alerts) {
+      if(same&&prior.phase!==run.phase&&run.phase==='failed')once('fail');
+      if(same&&prior.phase!==run.phase&&run.phase==='completed'&&(extra.duration??prior.time??0)>=prefs.minSeconds)once('done');
+      if(continuous&&waiting&&(!same||!prior.waiting))once('wait');
+    }
     if(usage&&usage.threadKey===owner){
       if(Number.isFinite(usage.contextRate)){
         const high=usage.contextRate>=.8;
@@ -98,13 +101,20 @@ export function createCapyMessages() {
     }
     if(idle&&now-idleSince>=1800000&&prior.at-idleSince<1800000)events.push('idle');
     if(suppressed||muted())return null;
-    const urgent = extra.alert;
-    const alertKey=urgent&&JSON.stringify([urgent.key,urgent.event]);
-    if (urgent && prefs.types[urgent.event] && now-(cool.get(alertKey)??-Infinity)>=prefs.cooldown*1000 && (urgent.event!=='done'||(urgent.duration??0)>=prefs.minSeconds)) {
-      cool.set(alertKey,now);
-      if(cool.size>384)cool.delete(cool.keys().next().value);
-      const text=line(urgent.event,urgent.duration);
-      return {id:++sequence,text,until:now+5800,sound:prefs.sounds[urgent.event],event:urgent.event,target:urgent.key};
+    const alerts = extra.alerts ?? (extra.alert ? [extra.alert] : []);
+    const eligible = alerts.filter(item => prefs.types[item.event] &&
+      (item.event !== 'done' || item.duration >= prefs.minSeconds) &&
+      now - (cool.get(JSON.stringify([item.key,item.status ?? item.event])) ?? -Infinity) >= prefs.cooldown * 1000);
+    if (eligible.length) {
+      for (const item of eligible) {
+        cool.set(JSON.stringify([item.key,item.status ?? item.event]), now);
+        if (cool.size > 384) cool.delete(cool.keys().next().value);
+      }
+      const urgent = eligible[0], summary = eligible.length > 1;
+      const category = {wait:studioText('等待处理','Needs attention'),fail:studioText('失败','Failed'),done:studioText('已完成','Completed')};
+      const text = summary ? eligible.length + studioText(' 条提醒 · ',' alerts · ') + category[urgent.event] : line(urgent.event,urgent.duration);
+      return {id:++sequence,text,until:now+5800,sound:prefs.sounds[urgent.event],event:urgent.event,
+        target:summary ? 'inbox' : urgent.key, record:summary ? null : urgent.id};
     }
     if(!continuous)return null;
     const event=events.find(k=>prefs.types[k]&&now-(cool.get(k)??-Infinity)>=prefs.cooldown*1000 &&
@@ -166,5 +176,5 @@ export function createCapyMessages() {
     box.append(input,reset,make('p','支持 {耗时}。文案仅在本机使用，修改立即保存。','footnote'));
     refresh();
   }
-  return {sample,settings,muted,line,restore,reset(){previous=undefined;}};
+  return {sample,settings,muted,line,restore,get minSeconds(){return prefs.minSeconds;},reset(){previous=undefined;}};
 }

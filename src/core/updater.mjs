@@ -30,7 +30,7 @@ export async function serveUpdates(config,tintCapy) {
     deadline.unref();
     entry.child.once('exit', () => clearTimeout(deadline));
   }
-  function monitorRequest(req, res) {
+  async function monitorRequest(req, res) {
     const owner = req.headers['x-t3zh-monitor'];
     const action = req.headers['x-t3zh-action'];
     if (!config.monitorScript || req.headers.origin !== origin || typeof owner !== 'string' ||
@@ -60,7 +60,7 @@ export async function serveUpdates(config,tintCapy) {
       child.stdout.on('data', data => {
         const lines=(pending+data.toString()).split(/\r?\n/);
         pending=lines.pop().slice(-64);
-        for(const line of lines)if(/^pet:(focus-\d{1,16}|dashboard|settings|enabled|off|rest|hide|larger|smaller|pass|top|motion|bubble|bar|round|full)$/.test(line)&&entry.events.length<12)
+        for(const line of lines)if(/^pet:(focus-\d{1,16}|dashboard|settings|sessions|tasks|next|outfit|enabled|off|rest|hide|larger|smaller|pass|top|motion|bubble|bar|round|full)$/.test(line)&&entry.events.length<12)
           entry.events.push(line.slice(4));
         output = (output + data.toString()).slice(-160);
         if (!entry.ready && /(?:^|\n)ready\r?\n/.test(output)) {
@@ -105,6 +105,7 @@ export async function serveUpdates(config,tintCapy) {
           typeof options.name!=='string'||options.name.length>18)throw Error();
         pet={size:options.size,pose:options.pose,name:encodeURIComponent(options.name)};
         pet.outfit=[0,1,2].includes(options.outfit)?options.outfit:0;
+        pet.custom=options.custom===true;
         pet.eggs=options.eggs===true;
         pet.tint=typeof options.tint==='string'&&/^#[0-9a-f]{6}$/i.test(options.tint)?options.tint:'';
         const m=options.message;
@@ -134,14 +135,32 @@ export async function serveUpdates(config,tintCapy) {
       }catch{return res.writeHead(400).end();}
     }
     const entry = monitor;
+    let customSheet;
+    const length = Number(req.headers['content-length'] ?? 0);
+    if (req.headers['transfer-encoding'] || length > 1450000) return res.writeHead(413).end();
+    if (length) {
+      if (!pet?.custom || req.headers['content-type'] !== 'image/png') return res.writeHead(400).end();
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      if (entry !== monitor) return res.writeHead(409).end();
+      const png = Buffer.concat(chunks);
+      if (png.length < 33 || png.toString('hex',0,16) !== '89504e470d0a1a0a0000000d49484452' ||
+          png.readUInt32BE(16) !== 768 || !png.readUInt32BE(20) || png.readUInt32BE(20) > 7680 ||
+          png.readUInt32BE(20) % 80 !== 0) return res.writeHead(400).end();
+      customSheet = png.toString('base64');
+    }
+    if (pet?.custom && !customSheet && !entry.custom) return res.writeHead(409).end();
+    if (customSheet && !entry.writable) return res.writeHead(503).end();
     if(entry.events.length)res.setHeader('X-T3ZH-Pet',entry.events.shift());
     clearTimeout(entry.lease);
     entry.lease = setTimeout(() => stopMonitor(entry), 90000);
     entry.lease.unref();
     if (entry.writable) {
       let sheet;
-      if(!pet)entry.sentTint=undefined;
-      if(pet&&entry.sentTint!==pet.tint){
+      if (!pet || pet.custom) entry.sentTint=undefined;
+      entry.custom = Boolean(pet?.custom);
+      if (entry.custom) sheet=customSheet;
+      else if(pet&&entry.sentTint!==pet.tint){
         sheet=pet.tint?tintCapy(Buffer.from(config.capySheet,'base64'),pet.tint).toString('base64'):config.capySheet;
         entry.sentTint=pet.tint;
       }
@@ -162,12 +181,15 @@ export async function serveUpdates(config,tintCapy) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'POST');
     res.setHeader('Access-Control-Allow-Headers',
-      'X-T3ZH-Key, X-T3ZH-Lang, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed, X-T3ZH-Style, X-T3ZH-Pet');
+      'Content-Type, X-T3ZH-Key, X-T3ZH-Lang, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed, X-T3ZH-Style, X-T3ZH-Pet');
     res.setHeader('Access-Control-Expose-Headers','X-T3ZH-Pet');
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
     if (req.url === '/monitor') {
       if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token || busy) return res.writeHead(403).end();
-      return monitorRequest(req, res);
+      return monitorRequest(req,res).catch(() => {
+        if (!res.headersSent) res.writeHead(400);
+        res.end();
+      });
     }
     const latest = req.headers['x-t3zh-version'];
     if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token ||
@@ -241,6 +263,10 @@ export function updaterConfig(install, data, version) {
     "固定": "Pin",
     "关闭": "Close",
     "星空驾驶舱": "Dashboard",
+    "切换会话": "Sessions",
+    "查看任务": "Tasks",
+    "切换装扮": "Cycle outfit",
+    "下一个待处理": "Next pending",
     "设置": "Settings",
     "取消固定": "Unpin",
     "极简": "Mini",
@@ -307,7 +333,7 @@ export async function downloadRelease(folder, version) {
   const root = path.join(folder, 'node_modules', name);
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const cli = path.join(root, 'bin/t3code-studio.mjs');
-  if (pkg.name !== name || pkg.version !== version || !fs.existsSync(cli)) throw Error('升级包校验失败。');
+  if (pkg.name !== name || pkg.version !== version || !['bin/t3code-studio.mjs','./bin/t3code-studio.mjs'].includes(pkg.bin?.[name]) || !fs.existsSync(cli)) throw Error('升级包校验失败。');
   return cli;
 }
 

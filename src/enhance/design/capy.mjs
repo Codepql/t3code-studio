@@ -4,7 +4,7 @@ import { createCapyMessages } from './capy-messages.mjs';
 import { createCapyMonitor } from './capy-monitor.mjs';
 export const capySheet=new URL('./capy.png',import.meta.url).href;
 // Serialized into the renderer. Only validated display metrics, preferences and a pose index cross the bridge.
-export function createCapy({sheet,make,container,desktop,connect,dashboard,still,saved}) {
+export function createCapy({sheet,make,container,desktop,connect,dashboard,still,saved,openTarget,shortcut}) {
   const key='t3code-enhance:capy-v1';
   const sizes=[64,96,128,192,256];
   const links={follow:studioText('跟随主题', 'Theme'),fixed:studioText('固定装扮', 'Fixed'),color:studioText('只跟随颜色', 'Color only'),off:studioText('关闭联动', 'Off')};
@@ -71,7 +71,31 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   }
   const resetImage=make('button',studioText('恢复卡皮','Use Capy'),'entry');
   resetImage.type='button';
-  menu.append(make('p',studioText('自定义桌宠（应用内）· 单图或 8 列图集','In-app pet · Image or 8-column sprite sheet')),file,preview,resetImage,status);
+  menu.append(make('p',studioText('自定义桌宠 · 单图或 8 列图集','Custom pet · Image or 8-column sprite sheet')),file,preview,resetImage,status);
+  // Only decoded pixels cross the authenticated local bridge. Single images
+  // use one repeated row, so the native cropper needs no new image format.
+  async function desktopSheet(source) {
+    const image = new Image();
+    image.src = source;
+    await image.decode();
+    const w = image.naturalWidth, h = image.naturalHeight;
+    if (!w || !h || w > 2048 || h > 7680 || w*h > 6000000) throw Error();
+    const atlas = w === 768 && h % 80 === 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = 768;
+    canvas.height = atlas ? h : 80;
+    const ctx = canvas.getContext('2d');
+    if (atlas) ctx.drawImage(image,0,0);
+    else {
+      const scale = Math.min(96/w,80/h);
+      for (let x=0;x<8;x++) ctx.drawImage(image,x*96+(96-w*scale)/2,(80-h*scale)/2,w*scale,h*scale);
+    }
+    try {
+      const png = await new Promise(resolve => canvas.toBlob(resolve,'image/png'));
+      if (!png || png.size > 1450000) throw Error();
+      return png;
+    } finally { canvas.width = canvas.height = 0; }
+  }
   function changeImage(value) {
     if(disposed)return;
     if(value)localStorage.setItem(assetKey,value);
@@ -81,7 +105,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     preview.hidden=!value;
     if(value)preview.src=value;else preview.removeAttribute('src');
     releaseSheet();
-    if(desktop&&prefs.enabled)connect(!custom);
+    if(desktop&&prefs.enabled)connect(true);
     sync();
   }
   resetImage.onclick=()=>{changeImage('');status.textContent='';};
@@ -227,7 +251,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     if(message?.until>Date.now()&&['wait','fail'].includes(message.event)&&!['wait','fail'].includes(next.event))return;
     clearMessage();
     message=next;
-    targets.set(next.id,next.target);
+    targets.set(next.id,{ target:next.target, until:next.until, record:next.record });
     if(targets.size>16)targets.delete(targets.keys().next().value);
     expiry=setTimeout(clearMessage,Math.max(0,next.until-Date.now()));
     if(native||!host.isConnected||document.hidden)return;
@@ -247,15 +271,12 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   }
   const targets=new Map();
   function focusSession(id) {
-    const target=targets.get(id);
+    if (disposed) return;
+    const entry=targets.get(id);
+    targets.delete(id);
     window.focus();
-    if(!target)return;
-    const [env,thread]=JSON.parse(target);
-    if(![env,thread].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]+$/.test(v)))return;
-    const href='/'+env+'/'+thread;
-    const link=Array.from(document.querySelectorAll('[data-slot="sidebar-content"] a')).find(a=>a.pathname===href);
-    if(link){link.click();link.focus();}
-    else if(location.pathname!==href)location.assign(href);
+    if (!entry || entry.until <= Date.now()) openTarget(null);
+    else if (entry.target) openTarget(entry.target,entry.record);
   }
   speech.onclick=()=>{focusSession(message?.id);clearMessage();};
   const render=monitor.mount(panel);
@@ -332,6 +353,13 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
       if(!panel.hidden&&!contextMenu)popup(false,true);
       return;
     }
+    if (['sessions','tasks','next'].includes(action)) { shortcut(action); return; }
+    if (action === 'outfit') {
+      if (custom) { dashboard(true); status.textContent=studioText('请先恢复卡皮，再切换内置装扮。','Restore Capy before cycling outfits.'); return; }
+      prefs.link = link.value = 'fixed';
+      prefs.outfit = (look.outfit + 1) % names.length;
+      save(); sync(); return;
+    }
     if(action==='dashboard'){dashboard(false);return;}
     if(action==='return'){window.focus();closePanel();return;}
     if(action==='inspectPanel'){popup(false);return;}
@@ -344,7 +372,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
       prefs.enabled=action==='enabled'&&!prefs.enabled;
       hidden=false;prefs.until=0;prefs.pass=false;
       if(prefs.enabled)awaken();
-      if(desktop)connect((prefs.enabled&&!custom)||action==='bar'||action==='round',action);
+      if(desktop)connect(prefs.enabled||action==='bar'||action==='round',action);
     }else if(Object.hasOwn(switches,action))prefs[action]=!prefs[action];
     save();sync();
   }
@@ -374,6 +402,10 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
       close.onclick=()=>{closePanel();pet.focus();};
     }else add(list,studioText('驾驶舱', 'Dashboard'),'dashboard');
     if(context){
+      add(list,studioText('切换会话','Sessions'),'sessions');
+      add(list,studioText('下一个待处理','Next pending'),'next');
+      add(list,studioText('查看任务','Tasks'),'tasks');
+      add(list,studioText('切换装扮','Cycle outfit'),'outfit');
       for(const [k,label] of Object.entries(switches))if(k!=='enabled')add(list,label,k);
       for(const [k,label] of Object.entries({larger:studioText('放大', 'Larger'),smaller:studioText('缩小', 'Smaller'),settings:studioText('装扮与设置', 'Outfit and settings'),rest:studioText('休息 30 分钟', 'Rest 30 min'),hide:studioText('隐藏', 'Hide'),off:studioText('关闭', 'Close')}))add(list,label,k);
     }
@@ -456,23 +488,26 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     document.addEventListener('pointerdown',outside,{...opts,capture:true});
   }
   return {
-    start(){awaken();sync();if(prefs.enabled&&desktop&&!custom)connect(true,'enabled');},
+    start(){awaken();sync();if(prefs.enabled&&desktop)connect(true,'enabled');},
+    get custom(){return prefs.enabled ? custom : '';},
+    desktopSheet,
     get wantsTokens(){return prefs.enabled&&prefs.full&&prefs.tokens;},
     get wantsToday(){return prefs.enabled&&prefs.full&&prefs.today;},
-    get quiet(){return prefs.enabled&&(messages.muted()||hidden||prefs.until>Date.now()||(message?.sound&&message.event==='done'));},
+    get minSeconds(){return messages.minSeconds;},
+    get quiet(){return prefs.enabled&&(messages.muted()||hidden||prefs.until>Date.now()||message?.sound);},
     get enabled(){return prefs.enabled;},
     native(value){if(native!==value){clearMessage();messages.reset();}native=value;sync();},
     command,sample,
     packet(){
       if(!prefs.enabled)return '';
-      return encodeURIComponent(JSON.stringify({...look,eggs:prefs.eggs,message:quiet()||!message?null:{id:message.id,text:message.text,sound:message.sound,until:message.until},snapshot,pose,size:prefs.size,name:prefs.name,pass:prefs.pass,top:prefs.top,
+      return encodeURIComponent(JSON.stringify({...look,custom:Boolean(custom),eggs:prefs.eggs,message:quiet()||!message?null:{id:message.id,text:message.text,sound:message.sound,until:message.until},snapshot,pose,size:prefs.size,name:prefs.name,pass:prefs.pass,top:prefs.top,
         motion:prefs.motion&&!still(),bubble:!quiet(),inspect:prefs.inspect,wheel:prefs.wheel,
         hidden:hidden||prefs.until>Date.now(),fullscreen:prefs.fullscreen}));
     },
     dispose(){
       previewObserver?.disconnect();
       listen(false);releaseSheet();
-      clearMessage();disposed=true;clearTimeout(staleTimer);clearTimeout(timeout);clearTimeout(click);clearTimeout(animation);host.remove();menu.remove();
+      targets.clear();clearMessage();disposed=true;clearTimeout(staleTimer);clearTimeout(timeout);clearTimeout(click);clearTimeout(animation);host.remove();menu.remove();
 
     },
   };
