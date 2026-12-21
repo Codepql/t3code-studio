@@ -1,3 +1,6 @@
+import { createBudget } from './budget.mjs';
+import { createHomeLayout } from './preferences/home-layout.mjs';
+import { createAssetShelf } from './preferences/asset-shelf.mjs';
 import { createPromptLibrary } from './preferences/prompt-library.mjs';
 import { createSessionBoard } from './session-board.mjs';
 import { releaseStatus } from './release-status.mjs';
@@ -15,7 +18,10 @@ import { createIsland, islandCSS } from './design/island.mjs';
 import { createRunTracker } from './session-run.mjs';
 
 // Runs in the desktop renderer. Only the adapter supplies data to this view.
-export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion, updater = null, appearance = null) {
+export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale, knownUsageBuild = true, insightsBoard = null, aggregateInsights = null, packageVersion, updater = null, appearance = null, hostInfo = {}) {
+  const modules=locale?.modules;
+  const enabled=modules?.prefs??{dashboard:true,pet:true,workspace:true,stats:true};
+  const reduced=()=>modules?.reduced===true;
   const guard = locale?.guard ?? ((_, fn) => fn());
   const composerSelector = '[data-chat-composer-form="true"]';
   const controlsSelector = '[data-chat-composer-resting-controls], [data-chat-composer-footer-controls]';
@@ -61,7 +67,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     return svg;
   }
   const trackRun = createRunTracker();
-  const effectEnabled = key => appearance?.value.motion !== 'zen' && appearance?.value.effects?.[key] !== false;
+  const effectEnabled = key => !reduced() && appearance?.value.motion !== 'zen' && appearance?.value.effects?.[key] !== false;
   const island = createIsland(make, effectEnabled);
   let run = trackRun(null), composing = false;
   const usageTone = rate => rate == null ? 'normal' : rate >= .9 ? 'urgent' : rate >= .72 ? 'warn' : 'ok';
@@ -130,9 +136,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   sidebar.host.id = 't3code-enhance-dashboard-entry';
   const panelHost = make('div');
   panelHost.id = 't3code-enhance-dashboard-panel';
-  panelHost.style.cssText = 'position:fixed;z-index:2147483647';
+  panelHost.style.cssText = 'position:fixed;z-index:2147483646';
   panelHost.hidden = true;
-  const dockWidth = 'clamp(312px, 28vw, 420px)';
+  const dockWidth = 'var(--t3-studio-width,clamp(312px, 28vw, 420px))';
   const dockRules = make('style', `
     body:has(> #t3code-enhance-dashboard-panel[data-docked="true"]:not([hidden])) > #root {
       inline-size: calc(100% - ${dockWidth}); max-inline-size: calc(100% - ${dockWidth});
@@ -242,11 +248,72 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     settings.append(page);
   }
   guard('prompts',() => createPromptLibrary(pages.prompts,make,() => activeForm));
-  pages.appearance.append(language);
+  const diagnosis = make('details','','setting-fold');
+  const report = make('div','','footnote');
+  diagnosis.append(make('summary',studioText('兼容性诊断','Compatibility')),report);
+  function showReport() {
+    const yes=studioText('运行中','Live'), sample=studioText('等待样本','Awaiting sample');
+    const labels={entry:studioText('入口','Entry'),sidebar:studioText('侧栏','Sidebar'),
+      composer:studioText('输入框','Composer'),usage:studioText('用量','Usage'),
+      tasks:studioText('任务','Tasks'),bridge:studioText('桌面连接','Desktop bridge')};
+    const live={entry:true,sidebar:!!activity,composer:!!activeForm,usage:!!data,
+      tasks:tasks.some(item=>item.scheduled?.state==='ready'||item.workflows?.state==='ready'),bridge:monitorActive};
+    const rows=['T3 Code ' + [hostInfo.version,hostInfo.commit].filter(Boolean).join(' ') + ' · Studio ' + packageVersion,
+      hostInfo.installed ? studioText('安装模式','Installed') : studioText('临时预览','Preview')];
+    for (const [key,label] of Object.entries(labels)) rows.push(label+' · '+(live[key] ? yes :
+      key==='bridge' && !updater?.monitor ? studioText('不可用','Unavailable') :
+      hostInfo.capabilities?.[key] ? sample : studioText('未识别，需核对','Unconfirmed')));
+    rows.push(studioText('退出后也可用命令行复查','To recheck after quitting, run'),
+      'npx t3code-studio@latest doctor');
+    const signal=rows.join('\n');
+    if(report.textContent!==signal){report.style.whiteSpace='pre-line';report.textContent=signal;}
+  }
+  let diagnosticRequest;
+  if (updater?.port && updater.token) {
+    const checkFiles = make('button',studioText('检查备份和文件占用','Check backup and file owners'),'entry');
+    const result = make('p','','footnote');
+    result.setAttribute('role','status');
+    checkFiles.type='button';
+    checkFiles.onclick=async()=>{
+      checkFiles.disabled=true;
+      const controller=diagnosticRequest=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),15000);
+      result.textContent=studioText('正在检查…','Checking…');
+      try {
+        const response=await fetch('http://127.0.0.1:'+updater.port+'/diagnose',{
+          method:'POST',headers:{'X-T3ZH-Key':updater.token},signal:controller.signal,
+        });
+        if(!response.ok)throw Error();
+        const {backup,owners}=await response.json();
+        const message=backup?studioText('备份校验通过','Backup verified'):studioText('备份未通过校验','Backup not verified');
+        const holders=owners ? owners.join(', ') || studioText('未发现','None found') : studioText('无法查询','Unknown');
+        result.textContent=message+studioText(' · 文件占用（可能包含当前应用） ',' · File owners (may include this app) ')+holders;
+      }catch{ result.textContent=studioText('本机查询不可用，请运行 doctor。','Local check unavailable. Run doctor.'); }
+      finally{clearTimeout(timeout);checkFiles.disabled=false;diagnosticRequest=null;}
+    };
+    diagnosis.append(checkFiles,result);
+  }
+  diagnosis.ontoggle=()=>{ if(diagnosis.open) showReport(); };
+  pages.appearance.append(language,diagnosis);
+  if(modules)pages.appearance.prepend(modules.box);
+  if(!enabled.workspace)themeButton.hidden=true;
+  if(!enabled.pet)petButton.hidden=true;
   if(locale?.restart)backupControls(pages.appearance,make,locale.restart);
+  const budgetNotice=make('span','','sr-only');
+  budgetNotice.setAttribute('role','status');
+  panel.append(budgetNotice);
+  const budget=createBudget(pages.appearance,make,text=>{
+    budgetNotice.textContent=text;
+    sidebar.button.title=text;
+  });
+  const homeLayout=createHomeLayout(pages.appearance,make,action=>{
+    if(action==='prompts'){showSettings('prompts');position();return;}
+    filter=action==='pending'?'pending':'all';
+    openView('activity',action==='pending'?'list':action);
+  });
   let activePage, settingsActions, settingsNotice;
   const ambient = appearance ? createAmbientBackground() : null;
-  const workspace = appearance ? guard("workspace", () => createWorkspace(appearance)) : null;
+  const workspace = appearance && enabled.workspace ? guard("workspace", () => createWorkspace(appearance)) : null;
   let rehearsal;
   function showSettings(open) {
     if(open&&activePage==='appearance'&&open!=='appearance')rehearsal?.reset();
@@ -476,7 +543,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         save({workspace:space});
       }
     };
-    cancel.onclick = () => { rehearsal.reset(); ambient.cancel(); workspace?.resetDrafts(); appearance.cancel(); notice.textContent = ''; };
+    cancel.onclick = () => { rehearsal.reset(); ambient.cancel(); workspace?.resetDrafts(); workspace?.clearManual(); appearance.cancel(); notice.textContent = ''; };
     apply.onclick = async () => {
       apply.disabled = true;
       try {
@@ -487,6 +554,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         if (value.background === 'wallpaper') await ambient.commit();
         else ambient.cancel();
         if (settings.hidden || appearance.value !== value) return;
+        workspace?.commitLayout();
         workspace?.resetDrafts();
         notice.textContent = appearance.save(value) ? studioText('已保存', 'Saved') : studioText('仅本窗口生效', 'This window only');
       } catch { notice.textContent = studioText('无法保存壁纸，当前预览仍可取消。', 'Could not save wallpaper. You can still cancel.'); }
@@ -527,6 +595,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   overviewButton.type = historyButton.type = insightsButton.type = activityButton.type = tasksButton.type = 'button';
   const marker = make('span', '', 'view-marker');
   marker.setAttribute('aria-hidden', 'true');
+  views.hidden=!enabled.dashboard;
+  if(!enabled.stats){historyButton.disabled=insightsButton.disabled=true;}
   views.append(overviewButton, historyButton, insightsButton, activityButton, tasksButton, marker);
   const footer = make('footer');
   const official = make('button', studioText('官方用量', 'Usage'), 'entry official');
@@ -705,10 +775,11 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   monitorSection.append(promptsButton,petButton, monitorButton, monitorStatus);
   let monitorOwner, monitorActive = false, monitorBusy = false, monitorDisposed = false;
   let desiredMonitor=false;
-  const capy=guard('pet', () => createCapy({make,openTarget,container:pages.pet,desktop:!!updater?.monitor,sheet:capySheet,saved:()=>workspace?.savedLook(),
-    still:()=>reducedMotion.matches||(!monitorActive&&!document.hasFocus())||appearance?.saved?.motion==='zen',
+  const capy=(enabled.pet && guard('pet', () => createCapy({make,openTarget,container:pages.pet,desktop:!!updater?.monitor,sheet:capySheet,saved:()=>workspace?.savedLook(),
+    still:()=>reduced()||reducedMotion.matches||(!monitorActive&&!document.hasFocus())||appearance?.saved?.motion==='zen',
     connect(value){desiredMonitor=value;updateMonitorControls();void reconcileMonitor();},
     shortcut(action) {
+      if (!enabled.dashboard){openView('overview');return;}
       if (action === 'tasks') openView('tasks');
       else {
         filter = 'all';
@@ -721,7 +792,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       if(!trigger)toggle(sidebar.button);
       if(edit){showSettings('pet');position();}
     },
-  }), { start(){}, dispose(){}, command(){}, native(){} });
+  }))) || { start(){}, dispose(){}, command(){}, native(){} };
+  const closeShelf = workspace && guard('assets',()=>createAssetShelf(pages.theme,make,appearance,workspace,capy));
   const sampleMonitorRun = createRunTracker();
   function updateMonitorControls(text = '') {
     const ordinary=monitorActive&&!capy.enabled;
@@ -740,7 +812,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       matchMedia('(prefers-color-scheme: dark)').matches) : value.mode === 'dark';
     const colors = ['bg','text','muted','accent','cache'].map(key => theme[key][dark ? 1 : 0]);
     if (!colors.every(color => /^#[0-9a-f]{6}$/i.test(color))) return;
-    const motion = document.hidden || !document.hasFocus() || reducedMotion.matches || value.effects?.flow === false ? 'zen' : value.motion ?? 'pro';
+    const motion = reduced() || document.hidden || !document.hasFocus() || reducedMotion.matches || value.effects?.flow === false ? 'zen' : value.motion ?? 'pro';
     return [...colors,motion,signalMode].join('|');
   }
   let sentImage = '';
@@ -807,6 +879,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     const runRecord = sample.runId && composer?.activeThreadRuns?.find?.(item => item.runId === sample.runId);
     const startTime = Date.parse(runRecord?.startedAt), endTime = Date.parse(runRecord?.completedAt ?? runRecord?.endedAt);
     if (Number.isFinite(startTime) && endTime >= startTime) extra.duration = (endTime - startTime) / 1000;
+    extra.contextLimit=budget.limit;
     extra.alerts = inbox.collect(state, { ...sample, started:startTime, ended:endTime }, capy.minSeconds);
     if(capy.enabled){
       if(capy.wantsToday){
@@ -1275,7 +1348,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     const quotaMetrics = visibleLimits.map(limit => ['quota', quotaPeriod(limit), limit.remaining, percent, quotaTone(limit.remaining)]);
     const elapsed = run.elapsed != null && ['active','thinking','output','agents','command'].includes(run.phase) &&
       !collapsed && density !== 'narrow' ? run.elapsed : null;
-    const warning = usageWarning(value);
+    const warning = usageWarning(value,budget.limit);
     const badgeKey = JSON.stringify([warning, run.key, run.runId, run.phase, run.label, elapsed, density, collapsed, regular, limits]);
     if (badgeKey === chromeKey) return;
     const oldWidth = inline.button.offsetWidth;
@@ -1399,14 +1472,17 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       content.append(make('p', studioText('已汇总 ', 'Included ') + summary.environmentCount + ' / ' + insights.length +
         studioText(' 个环境，未计入：', ' environments. Excluded') + excluded.join('、'), 'coverage'));
     }
+    const sourceRows=insights.flatMap(env=>env.summary?.rows??[]);
+    const complete=key=>sourceRows.length>0&&sourceRows.every(row=>!row.missing?.includes(key));
+    const knownTokens=sourceRows.length>0&&sourceRows.every(row=>row.validTokens!==false);
     const kpiGrid = make('div', '', 'insights-grid');
     const kpis = [
-      ['tokens', periodLabel + studioText('费用', 'Cost'), summary.costUsd > 0 ? currency.format(summary.costUsd) : studioText('未计价', 'Unpriced'), 'normal',
+      ['tokens', periodLabel + studioText('费用', 'Cost'), complete('costUsd') ? currency.format(summary.costUsd) : studioText('未计价', 'Unpriced'), 'normal',
         summary.environmentCount > 1 ? summary.environmentCount + studioText(' 个环境汇总', ' environments') : studioText('按本地记录汇总', 'Local records')],
-      ['cache', studioText('缓存已省', 'Savings'), summary.cacheSavingsUsd > 0 ? currency.format(summary.cacheSavingsUsd) : '$0.00',
+      ['cache', studioText('缓存已省', 'Savings'), complete('cacheSavingsUsd') ? currency.format(summary.cacheSavingsUsd) : '—',
         summary.cacheSavingsUsd > 0 ? 'ok' : 'normal',
         summary.cacheRate != null ? studioText('全局命中 ', 'Hit rate ') + percent.format(summary.cacheRate) : studioText('暂无缓存统计', 'No cache data')],
-      ['insights', studioText('累计 Token', 'Tokens'), compact.format(summary.totalTokens), 'normal',
+      ['insights', studioText('累计 Token', 'Tokens'), knownTokens ? compact.format(summary.totalTokens) : '—', 'normal',
         integer.format(summary.records) + studioText(' 次请求 · ', ' requests · ') + integer.format(summary.sessions) + studioText(' 会话', ' Session')],
       ['cache', studioText('缓存命中率', 'Cache hit rate'), summary.cacheRate != null ? percent.format(summary.cacheRate) : studioText('未上报', 'Unavailable'),
         cacheTone(summary.cacheRate), studioText('缓存读取 ', 'Cache reads ') + compact.format(summary.cached)],
@@ -1421,6 +1497,34 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       kpiGrid.append(tile);
     }
     content.append(kpiGrid);
+    const days=summary.daily.filter(day=>day.reported&&!day.tokensUnknown);
+    if(days.length>=2){
+      const a=days.at(-2),b=days.at(-1),delta=b.totalTokens-a.totalTokens;
+      content.append(make('p',a.day+' → '+b.day+' · '+(delta>0?'+':'')+integer.format(delta)+' Token','coverage'));
+    }
+    const ranges=new Set(summary.daily.map(day=>day.day));
+    const measured=[],observed=[];
+    for(const row of activity?.recent??[]){
+      const key=JSON.stringify([row.environmentId,row.id]);
+      const label=(row.projectId?row.project+' · ':'')+row.title;
+      if(['completed','failed'].includes(row.status)&&Number.isFinite(row.started)&&row.ended>=row.started&&row.ended<=Date.now()){
+        const end=new Date(row.ended);
+        const day=[end.getFullYear(),String(end.getMonth()+1).padStart(2,'0'),String(end.getDate()).padStart(2,'0')].join('-');
+        if(ranges.has(day))measured.push([label,row.ended-row.started]);
+      } else if(row.status==='active'&&Number.isFinite(inbox.since(key))&&insightsDays!=='last-year'){
+        observed.push([label,Math.max(0,Date.now()-inbox.since(key))]);
+      }
+    }
+    const ranking=make('section','','bento-card');
+    ranking.append(make('strong',studioText('会话最近一轮耗时','Latest run per session')));
+    for(const [items,caption] of [[measured,studioText('所选期间结束','Ended in period')],[observed,studioText('当前运行 · 连续观察','Active now · observed')]]){
+      if(!items.length)continue;
+      ranking.append(make('p',caption,'footnote'));
+      ranking.append(list(items.sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,ms])=>
+        [name,Math.floor(ms/60000)+'m '+Math.floor(ms/1000%60)+'s'])));
+    }
+    if(!measured.length)ranking.append(make('p',studioText('期间内无可核实起止时间的结果。','No confirmed start/end pairs.'),'footnote'));
+    content.append(ranking);
 
     if (insightsDays === 30 || !Number.isInteger(insightsDays)) {
       renderReports ??= createInsightReports(make, integer, showReportPoster, () => effectEnabled('flow'));
@@ -1436,8 +1540,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
 
       const points = summary.daily.map(day => ({
         ...day, id: day.day, tick: day.day.slice(5).replace('-', '/'),
-        ...(day.reported === false ? { uncached: null, cached: null, output: null } : {}),
-        heading: day.reported === false ? day.day + studioText(' · 无返回记录', ' · No records') : day.day + ' · ' + integer.format(day.totalTokens) + ' Token · ' +
+        ...(day.reported === false || day.tokensUnknown ? { uncached: null, cached: null, output: null } : {}),
+        heading: day.reported === false || day.tokensUnknown ? day.day + studioText(' · 无返回记录', ' · No records') : day.day + ' · ' + integer.format(day.totalTokens) + ' Token · ' +
           (day.costUsd > 0 ? currency.format(day.costUsd) : studioText('未计价', 'Unpriced')) + ' · ' + integer.format(day.records) + studioText(' 次请求', ' requests'),
       }));
       trendCard.append(...trend(points, studioText('未缓存/写入', 'Uncached/write')));
@@ -1470,7 +1574,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         const meta = make('div', '', 'model-row-meta');
         const left = studioText('占比 ', 'Share ') + percent.format(item.share) + (item.cacheRate != null ? studioText(' · 缓存 ', ' · Cache ') + percent.format(item.cacheRate) : '');
         meta.append(make('span', left), make('span', integer.format(item.records) + studioText(' 次请求', ' requests')));
-        row.append(rowHead, meter, meta);
+        const price=make('small',studioText('预估费用 ','Est. cost ')+(item.unpriced?'—':currency.format(item.costUsd))+
+          studioText(' · 缓存已省 ',' · Saved ')+(item.savingsUnknown?'—':currency.format(item.cacheSavingsUsd)),'footnote');
+        row.append(rowHead, meter, meta,price);
         listEl.append(row);
       }
       modelCard.append(listEl);
@@ -1561,6 +1667,10 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     insightsButton.setAttribute('aria-pressed', String(view === 'insights'));
     activityButton.setAttribute('aria-pressed', String(view === 'activity'));
     tasksButton.setAttribute('aria-pressed', String(view === 'tasks'));
+    if(!enabled.dashboard){
+      content.append(emptyBox(studioText('驾驶舱已暂停，可在外观 → 模块管理中重新启用。','Dashboard paused. Enable in Appearance → Modules.')));
+      return;
+    }
     if (view === 'insights') {
       renderInsights();
       return;
@@ -1593,11 +1703,14 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       bar.append(badge);
       content.append(bar);
     }
+    if(view==='overview' && mode==='full' && budget.description)content.append(make('p',budget.description,'coverage'));
     if (view === 'overview') {
-      const warning=usageWarning(value);
+      const warning=usageWarning(value,budget.limit);
       if(warning)content.append(make('p','⚠ '+warning,'bento-card'));
       gauge ??= createContextGauge();
-      content.append(gauge(value, usageTone(value.contextRate), compact, percent, integer));
+      const contextCard=gauge(value, usageTone(value.contextRate), compact, percent, integer);
+      contextCard.dataset.home='context';
+      content.append(contextCard);
     }
     const tiles = make('div', '', 'usage-summary');
     for (const [name, label, amount, printer, tone, sub] of [
@@ -1621,10 +1734,13 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         meter.append(fill);
         tile.append(meter);
       }
+      tile.dataset.home=name;
       tiles.append(tile);
     }
     if (view !== 'quota' && tiles.childElementCount) content.append(tiles);
-    if (view === 'overview' && mode === 'full') content.append(activitySignal());
+    if (view === 'overview' && mode === 'full') {
+      const signal=activitySignal();signal.dataset.home='signal';content.append(signal);
+    }
     if (contextOnly && value.used != null && value.max != null) {
       content.append(list([[studioText('剩余上下文', 'Remaining'), integer.format(Math.max(0, value.max - value.used)) + ' tokens']]));
     }
@@ -1680,7 +1796,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       if (value.input != null && (value.cached == null || value.cached > value.input)) {
         turnCard.append(list([[studioText('输入总量', 'Total input'), integer.format(value.input)]]));
       }
-      content.append(turnCard);
+      turnCard.dataset.home='turn';content.append(turnCard);
     }
 
     if (!contextOnly) {
@@ -1719,7 +1835,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       } else {
         quotaCard.append(make('p', studioText('未上报', 'Unavailable')));
       }
-      content.append(quotaCard);
+      quotaCard.dataset.home='quota';content.append(quotaCard);
     }
     if (contextOnly && !tiles.childElementCount && value.used == null) {
       content.append(emptyBox(studioText('等待当前会话上报用量。', 'Waiting for usage.')));
@@ -1738,8 +1854,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     }
     activeForm = current;
     const control = current && [...current.querySelectorAll(controlsSelector)].find(visible);
-    if (control && inline.host.parentElement !== control) control.append(inline.host);
-    else if (!control) inline.host.remove();
+    if (control && enabled.dashboard && enabled.stats && inline.host.parentElement !== control) control.append(inline.host);
+    else if (!control||!enabled.dashboard||!enabled.stats) inline.host.remove();
     if (current) {
       const span = current.getBoundingClientRect().width;
       density = span < 560 ? 'narrow' : span < 635 ? 'compact' : 'normal';
@@ -1752,13 +1868,25 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     try { activity = readActivity?.(menu, Boolean(trigger) && view === 'activity' && agentMode === 'galaxy', true) ?? null; }
     catch { activity = null; }
     tasks = taskBoard?.setEnvironments(trigger && view === 'tasks' ? activity?.environments ?? [] : []) ?? [];
-    insights = insightsBoard?.setEnvironments((trigger && view === 'insights') || capy.wantsToday ? activity?.environments ?? [] : [], trigger && view === 'insights' ? insightsDays : 7) ?? [];
+    insights = insightsBoard?.setEnvironments((trigger && view === 'insights') || capy.wantsToday || budget.enabled ? activity?.environments ?? [] : [], trigger && view === 'insights' ? insightsDays : 7) ?? [];
+    let composer, timeline, monitorMeta;
+    try {
+      data = current ? readUsage(current, true, (props, rows, meta) => {
+        monitorMeta=meta;
+        composer = props;
+        timeline = rows;
+      },capy.wantsTokens) : null;
+    } catch { data = null; }
+    if (!enabled.stats) data=null;
+    else budget.update(insights,data,capy.quiet);
+    if(!budget.warning)sidebar.button.removeAttribute('title');
     const pending = activity ? activity.counts.approval + activity.counts.input : 0;
     const running = activity ? activity.counts.active + activity.counts.queued : 0;
-    const nextSidebarKey = !activity ? 'unknown' : pending + ':' + running;
+    const nextSidebarKey = budget.warning+'|'+( !activity ? 'unknown' : pending + ':' + running);
     if (nextSidebarKey !== sidebarKey) {
       sidebarKey = nextSidebarKey;
       const badges = [];
+      if(budget.warning){const badge=make('span','!','counter urgent');badge.title=budget.warning;badges.push(badge);}
       if (!activity) badges.push(make('span',studioText('暂不可用','Unavailable'),'counter'));
       if (pending) badges.push(make('span', studioText('待处理 ', 'Pending ') + pending, 'counter urgent'));
       if (running) {
@@ -1767,6 +1895,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
         badges.push(runBadge);
       }
       for(const badge of activity ? badges : [])badge.onclick=event=>{
+        if(badge.title){event.stopPropagation();openView('overview');showSettings('appearance');return;}
         event.stopPropagation();
         filter=badge.classList.contains('urgent')?'pending':'running';
         agentMode='list';
@@ -1782,14 +1911,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     }
     if (trigger && !docked && !trigger.getRootNode().host?.isConnected) dismiss();
     official.hidden = (mode === 'quick' && view === 'overview') || !officialUsage();
-    let composer, timeline, monitorMeta;
-    try {
-      data = current ? readUsage(current, true, (props, rows, meta) => {
-        monitorMeta=meta;
-        composer = props;
-        timeline = rows;
-      },capy.wantsTokens) : null;
-    } catch { data = null; }
+    if (diagnosis.open && activePage==='appearance') showReport();
     guard('workspace', () => workspace?.update(current, composer));
     const previousRun = run;
     const before = previousRun.key;
@@ -1805,9 +1927,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     if (!trigger) return;
     const scope = JSON.stringify([mode, view, view === 'insights' ? insightsDays : ['overview', 'history'].includes(view) ? data?.threadKey ?? location.pathname : null]);
     const payload = view === 'activity' ? [activity,activity?.sessions && [...activity.sessions.values()]
-      .filter(row => row.status === 'idle' && sessions.isPinned(row))] : view === 'tasks' ? tasks : view === 'insights' ? insights : data;
+      .filter(row => row.status === 'idle' && sessions.isPinned(row))] : view === 'tasks' ? tasks : view === 'insights' ? [insights,activity?.recent,Math.floor(Date.now()/30000)] : data;
     const signal = view === 'overview' && mode === 'full' ? [run.phase, run.label] : null;
-    const key = JSON.stringify([Boolean(current), scope, filter, payload, signal, view === 'activity' && [agentMode, agentMode === 'board' && Math.floor(Date.now()/10000), agentMode === 'inbox' && [inbox.records, Math.floor(Date.now()/60000)]]]);
+    const key = JSON.stringify([Boolean(current), scope, filter, payload, signal,homeLayout.signature(),budget.limit,budget.description, view === 'activity' && [agentMode, agentMode === 'board' && Math.floor(Date.now()/10000), agentMode === 'inbox' && [inbox.records, Math.floor(Date.now()/60000)]]]);
     if (key !== rendered) {
       const preserve = scope === scrollKey;
       if (!preserve && scrollKey) {
@@ -1821,6 +1943,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       rendered = key;
       scrollKey = scope;
       render();
+      if(enabled.dashboard&&view==='overview'&&mode==='full')homeLayout.arrange(content);
       content.scrollTop = top;
       if (restoreFocus) {
         const control = [...content.querySelectorAll('[data-focus-key]')].find(element => element.dataset.focusKey === focusedKey);
@@ -1867,13 +1990,16 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   document.addEventListener('compositionstart', onComposition, true);
   document.addEventListener('compositionend', onComposition, true);
   const onVisibility = () => {
-    const paused = document.hidden || !document.hasFocus() || reducedMotion.matches;
+    for (const host of [inline.host,panelHost]) {
+      for(const key of ['orbit','flow','particles','celebration'])host.toggleAttribute('data-no-'+key,!effectEnabled(key));
+    }
+    const paused = reduced() || document.hidden || !document.hasFocus() || reducedMotion.matches;
     clearInterval(timer);
     timer = null;
     inline.host.toggleAttribute('data-paused', paused);
     panelHost.toggleAttribute('data-suspended', paused);
-    ambient?.visibility();
-    workspace?.visibility();
+    ambient?.visibility(reduced());
+    workspace?.visibility(reduced());
     if (paused) {
       rehearsal?.pause();
       galaxy?.pause();
@@ -1894,6 +2020,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
   reducedMotion.addEventListener('change', onVisibility);
   window.addEventListener('resize', onResize);
   document.addEventListener('visibilitychange', onVisibility);
+  modules?.watch(onVisibility);
+  if(reduced())onVisibility();
   document.head.append(dockRules);
   document.body.append(panelHost);
   update();
@@ -1914,8 +2042,9 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
       },capy.wantsTokens);
       snapshot = readActivity?.(sidebar.host.parentElement, false, true);
     } catch { /* A hidden or suspended host may have no current state. */ }
-    insights=insightsBoard?.setEnvironments(capy.wantsToday?snapshot?.environments??[]:[],7)??[];
-    pushMonitor(sampleMonitorRun(composer, timeline, snapshot), snapshot, usage,composer,monitorMeta);
+    insights=insightsBoard?.setEnvironments(capy.wantsToday||budget.enabled?snapshot?.environments??[]:[],7)??[];
+    if(enabled.stats)budget.update(insights,usage,capy.quiet);
+    pushMonitor(sampleMonitorRun(composer, timeline, snapshot), snapshot, enabled.stats?usage:null,composer,monitorMeta);
   }
   function syncTimer() {
     if (disposed) {
@@ -1924,7 +2053,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     }
     const needed = !document.hidden || monitorActive;
     if (!needed) { inbox.reset(); sampleMonitorRun(null); }
-    if (needed && !timer) timer = setInterval(() => guard('poll', poll), document.hidden || !document.hasFocus() ? 2500 : reducedMotion.matches ? 1200 : 750);
+    if (needed && !timer) timer = setInterval(() => guard('poll', poll), document.hidden || !document.hasFocus() ? 2500 : reduced()||reducedMotion.matches ? 1200 : 750);
     else if (!needed && timer) { clearInterval(timer); timer = undefined; }
   }
   syncTimer();
@@ -1939,6 +2068,8 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     clearTimeout(hoverTimer);
     if (timer) { clearInterval(timer); timer = undefined; }
     ambient?.dispose();
+    diagnosticRequest?.abort();
+    closeShelf?.();
     workspace?.dispose();
     closeDesktopMonitor();
     window.removeEventListener('pagehide', closeDesktopMonitor);
@@ -1967,6 +2098,7 @@ export function mountSessionDashboard(readUsage, readActivity, taskBoard, locale
     inline.host.remove();
     sidebar.host.remove();
     panelHost.remove();
+    homeLayout.dispose();
     dockRules.remove();
   };
 }

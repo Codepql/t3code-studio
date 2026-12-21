@@ -17,7 +17,7 @@ function run(args, env = {}) {
 function copyTool(tool) {
   fs.cpSync(path.join(root, 'src/enhance'), path.join(tool, 'src/enhance'), { recursive: true });
   for (const file of ['package.json', 'src/core/patch.mjs', 'src/core/lib.mjs', 'src/core/updater.mjs',
-    'src/core/desktop-monitor.ps1']) {
+    'src/core/file-users.mjs','src/core/desktop-monitor.ps1']) {
     fs.copyFileSync(path.join(root, file), path.join(tool, file));
   }
 }
@@ -112,6 +112,8 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   migrate('upgrade');
   assert.ok(fs.readFileSync(target).includes(source));
   migrate('restore');
+  assert.match(success('auto'), /未写入/);
+  assert.match(success('doctor'), /备份/);
   success('check');
   assert.deepEqual(fs.readFileSync(target), original);
   assert.equal(fs.existsSync(data), false);
@@ -141,6 +143,10 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   fs.writeFileSync(path.join(tool, 'src/core/platform.mjs'), savedPlatform);
   success('upgrade');
   assert.notDeepEqual(fs.readFileSync(target), patched);
+  assert.match(success('doctor'), /备份：校验通过/);
+  success('rollback');
+  assert.deepEqual(fs.readFileSync(target), patched);
+  success('upgrade');
   const themeFile = path.join(tool, 'src/enhance/design/themes.mjs');
   const originalTheme = fs.readFileSync(themeFile, 'utf8');
   fs.writeFileSync(themeFile, originalTheme.replace('#6541c7', '#6242c8'));
@@ -151,6 +157,7 @@ test('npm CLI lifecycle keeps backups outside tool files and restores across too
   assert.deepEqual(fs.readFileSync(target), original);
   assert.equal(fs.readdirSync(data).some(file => file.startsWith('update-')), false);
   success('restore');
+  assert.equal(invoke('rollback').status, 1);
   success('apply');
   fs.writeFileSync(target, 'updated by app installer');
   assert.equal(invoke('restore').status, 1);

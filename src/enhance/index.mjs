@@ -1,3 +1,10 @@
+import { createAssetCodec } from './preferences/asset-codec.mjs';
+import { createModuleSettings } from './preferences/modules.mjs';
+import { createBudget } from './budget.mjs';
+import { createHomeLayout } from './preferences/home-layout.mjs';
+import { createAssetShelf } from './preferences/asset-shelf.mjs';
+import { createThemeSchedule } from './design/theme-schedule.mjs';
+import { createWatermarkEditor } from './design/watermark-editor.mjs';
 import * as parts from './renderer-parts.mjs';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -5,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { appExecutable, detectInstallDir, resourcesDir } from '../core/platform.mjs';
-import { archive } from '../core/lib.mjs';
+import { archive, clientEntry } from '../core/lib.mjs';
 import { mountOverlay, studioLanguage } from './overlay.mjs';
 import { themes, themeCSS } from './design/themes.mjs';
 import { createContextGauge } from './design/context-gauge.mjs';
@@ -97,27 +104,39 @@ export function rendererParts(artwork = []) {
     const releaseStatus = (${releaseStatus});
     const createSessionBoard = (${createSessionBoard});
     const createPromptLibrary = (${createPromptLibrary});
+    const createWatermarkEditor = (${createWatermarkEditor});
+    const createThemeSchedule = (${createThemeSchedule});
+    const createAssetShelf = (${createAssetShelf});
+    const createHomeLayout = (${createHomeLayout});
+    const createBudget = (${createBudget});
+    const createModuleSettings = (${createModuleSettings});
+    const createAssetCodec = (${createAssetCodec});
     const createRunTracker = (${createRunTracker});
     const createIsland = (${createIsland});
     const islandCSS = ${JSON.stringify(islandCSS)};
   `;
 }
 
-export function buildEnhanceExpression(resources, updater = null) {
+export function inspectHost(resources) {
   let taskAssets = null;
-  let knownUsageBuild = false;
+  let knownUsageBuild = false, sidebar = false, composer = false, tasks = false, bridge = false, entry = false;
   if (resources) {
     try {
       const packed = archive(resources);
       const clientAssets = packed.entries.filter(entry =>
         entry.path.startsWith('apps/server/dist/client/assets/') && entry.path.endsWith('.js') && !entry.entry.unpacked && !entry.entry.link);
+      bridge = packed.entries.some(item => item.path === 'apps/server/dist/bin.mjs' && !item.entry.unpacked && !item.entry.link);
+      entry = Boolean(clientEntry(packed,clientAssets));
       const discovered = new Set();
       for (const entry of clientAssets) {
         const source = packed.read(entry.path);
+        sidebar ||= source.includes('hasPendingApprovals') && source.includes('hasPendingUserInput');
+        composer ||= source.includes('data-chat-composer-form');
+        tasks ||= source.includes('scheduledTasksLive') && source.includes('workflowsLive');
         if (/\/ThreadRouteView-[A-Za-z0-9_-]+\.js$/.test(entry.path) ||
             (source.includes('activeThreadId:') && source.includes('usage:{providerInstanceId:') &&
              source.includes('contextWindow:'))) knownUsageBuild = true;
-        if ((source.includes('scheduledTasksLive') && source.includes('workflowsLive')) ||
+        if (source.includes('usageSummary') || (source.includes('scheduledTasksLive') && source.includes('workflowsLive')) ||
             source.includes('~effect/reactivity/AtomRegistry')) {
           discovered.add('/assets/' + path.posix.basename(entry.path));
         }
@@ -127,6 +146,11 @@ export function buildEnhanceExpression(resources, updater = null) {
       console.warn('无法识别宿主数据模块，将降级显示。');
     }
   }
+  return { taskAssets, knownUsageBuild, capabilities:{entry,sidebar,composer,usage:knownUsageBuild,tasks,bridge} };
+}
+
+export function buildEnhanceExpression(resources, updater = null, host = {}) {
+  const { taskAssets,knownUsageBuild,capabilities } = inspectHost(resources);
   const artwork = templates.map(template => {
     const item = { ...template };
     for (const layer of ['bg', 'hero', 'thumb']) {
@@ -139,22 +163,35 @@ export function buildEnhanceExpression(resources, updater = null) {
     const studioText = (zh, en) => locale.lang === 'en' ? en : zh;
     ${rendererParts(artwork)}
     const assets = ${JSON.stringify(taskAssets)};
+    const modulesState = createModuleSettings(locale);
+    locale.modules=modulesState;
+    const prefs=modulesState.prefs;
+    if(prefs.safe){
+      modulesState.fallback();
+      return ()=>modulesState.dispose();
+    }
     let sharedClient;
     const loadClient = () => sharedClient ??= (async () => {
-      const modules = await Promise.all(assets.map(asset => import(asset)));
+      const modules = (await Promise.allSettled(assets.map(asset => import(asset)))).filter(r=>r.status==='fulfilled').map(r=>r.value);
       const values = modules.flatMap(mod => Object.values(mod));
       const registry = values.find(value => value && typeof value === 'object' &&
         typeof value.subscribe === 'function' && typeof value.get === 'function' && typeof value.mount === 'function');
-      const queries = values.find(value => value && typeof value === 'object' &&
-        typeof value.scheduledTasksLive === 'function' && typeof value.workflowsLive === 'function');
-      if (!registry || !queries) throw Error('未找到任务数据模块');
+      const tasks = values.find(value => typeof value?.scheduledTasksLive === 'function' && typeof value?.workflowsLive === 'function');
+      const summary = values.find(value => typeof value?.usageSummary === 'function');
+      if (!registry || (!tasks && !summary)) throw Error('缺少可用数据模块');
+      const queries = {
+        scheduledTasksLive:tasks?.scheduledTasksLive.bind(tasks),
+        workflowsLive:tasks?.workflowsLive.bind(tasks),
+        usageSummary:summary?.usageSummary.bind(summary),
+      };
       return { registry, queries };
     })();
-    const taskBoard = assets ? (${createTaskBoard})(loadClient, (${readTaskRows})) : null;
-    const insightsBoard = assets ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
+    const taskBoard = assets && prefs.dashboard ? (${createTaskBoard})(loadClient, (${readTaskRows})) : null;
+    const insightsBoard = assets && prefs.stats ? (${createInsightsBoard})(loadClient, (${readUsageSummary})) : null;
     const appearance = (${createAppearance})(${JSON.stringify(themes)}, (${normalizeAppearance}), (${themeCSS}));
-    const disposeDashboard = locale.guard("dashboard", () => (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, locale, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)}, appearance));
-    const disposeReplies = locale.guard("replies", () => (${mountReplyUsage})((element, cache) => (${readReplyUsage})(element, row => {
+    const disposeDashboard = locale.guard("dashboard", () => (${mountSessionDashboard})(readUsage, (${readAgentActivity}), taskBoard, locale, ${knownUsageBuild}, insightsBoard, (${aggregateInsights}), ${JSON.stringify(packageVersion)}, ${JSON.stringify(updater)}, appearance, ${JSON.stringify({...host,capabilities})}));
+    if(!disposeDashboard)modulesState.fallback();
+    const disposeReplies = prefs.stats && locale.guard("replies", () => (${mountReplyUsage})((element, cache) => (${readReplyUsage})(element, row => {
       const usage = (${readCompletedTurn})(row);
       if (!usage) return null;
       const turn = row.projectedItem.providerTurn;
@@ -165,7 +202,7 @@ export function buildEnhanceExpression(resources, updater = null) {
       return cache.get(rows).get(row);
     }), usage => createTurnReport(usage, showReportPoster,
       appearance.value.motion !== 'zen' && appearance.value.effects?.celebration !== false), locale.guard));
-    return () => { for (const cleanup of [disposeReplies, disposeDashboard, () => appearance.dispose()]) locale.guard("dispose", () => cleanup?.()); };
+    return () => { for (const cleanup of [disposeReplies||null, disposeDashboard, () => appearance.dispose(), () => modulesState.dispose()]) locale.guard("dispose", () => cleanup?.()); };
   }`;
   const readUsage = `(form, history, observe, monitor) => (${readSessionUsage})(form, history
     ? (rows, threadId) => (${readTurnHistory})(rows, threadId, (${readCompletedTurn}))

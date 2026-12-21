@@ -66,6 +66,7 @@ export function createAmbientBackground() {
   root.append(style, layer, edge);
   document.body.append(host);
 
+  let low=false;
   let persisted, pending, objectUrl, database, disposed = false;
   let settings = {}, working = false, serial = 0, selection = 0;
   function draw() {
@@ -74,7 +75,7 @@ export function createAmbientBackground() {
     const showImage = mode === 'wallpaper' && !!blob;
     host.hidden = !mode || settings.motion === 'zen' || (mode === 'wallpaper' && !blob);
     host.toggleAttribute('data-unmasked', settings.backgroundMask === false);
-    host.toggleAttribute('data-paused', document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches || settings.backgroundPaused === true);
+    host.toggleAttribute('data-paused', low || document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches || settings.backgroundPaused === true);
     host.toggleAttribute('data-working', working && settings.effects?.flow !== false && !settings.backgroundPaused);
     host.style.setProperty('--strength', String((settings.backgroundStrength ?? 16) / 100));
     layer.dataset.mode = mode ?? '';
@@ -167,7 +168,7 @@ export function createAmbientBackground() {
       working = value;
       if (!host.hidden) draw();
     },
-    visibility: draw,
+    visibility(reduced=false){low=reduced;draw();},
     async previewWallpaper(file) {
       if (!file || !['image/jpeg','image/png','image/webp'].includes(file.type) ||
           file.size < 1 || file.size > 12 * 1024 * 1024) throw Error('请选择不超过 12 MB 的 JPG、PNG 或 WebP');

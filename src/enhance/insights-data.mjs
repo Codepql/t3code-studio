@@ -31,7 +31,7 @@ export function createInsightsBoard(loadClient, readSummary) {
   function setEnvironments(environments, days = 7, now = new Date()) {
     const span = [1, 30, 'month', 'year', 'last-year'].includes(days) ? days : 7;
     const window = recentWindow(span, now);
-    const windowKey = window.sinceDay + ':' + window.untilDay;
+    const windowKey = window.sinceDay + ':' + window.untilDay + ':' + window.timeZone;
     const desired = new Set(environments.map(entry => entry.id));
     for (const [id, record] of connections) {
       if (!desired.has(id) || record.windowKey !== windowKey) {
@@ -114,6 +114,7 @@ export function readUsageSummary(result, expectedDays = []) {
       costUsd: num(bucket.costUsd),
       cacheSavingsUsd: num(bucket.cacheSavingsUsd),
       records: num(bucket.records),
+      validRecords:Number.isSafeInteger(bucket.records)&&bucket.records>=0,
       sessions: num(bucket.sessions),
       missing: ['sessions','costUsd','cacheSavingsUsd'].filter(key => !Number.isFinite(bucket[key]) || bucket[key]<0),
     });
@@ -153,6 +154,10 @@ export function aggregateInsights(environments) {
         }
         const dayEntry = dailyMap.get(row.day);
         dayEntry.reported = true;
+        if(row.validTokens===false)dayEntry.tokensUnknown=true;
+        if(row.validRecords===false)dayEntry.recordsUnknown=true;
+        if(row.missing?.includes('costUsd'))dayEntry.unpriced=true;
+        dayEntry.buckets=(dayEntry.buckets??0)+1;
         dayEntry.uncached += row.uncached + row.cacheWrite;
         dayEntry.cached += row.cached;
         dayEntry.output += row.output;
@@ -170,6 +175,10 @@ export function aggregateInsights(environments) {
         };
         modelMap.set(key, modelEntry);
       }
+      if(row.validTokens===false)modelEntry.tokensUnknown=true;
+      if(row.missing?.includes('costUsd'))modelEntry.unpriced=true;
+      if(row.missing?.includes('cacheSavingsUsd'))modelEntry.savingsUnknown=true;
+      modelEntry.cacheSavingsUsd=(modelEntry.cacheSavingsUsd??0)+(row.cacheSavingsUsd??0);
       modelEntry.uncached += row.uncached;
       modelEntry.cached += row.cached;
       modelEntry.cacheWrite += row.cacheWrite;
@@ -208,6 +217,6 @@ export function aggregateInsights(environments) {
     daily,
     models,
     environmentCount: ready.length,
-    coverageComplete: ready.length === environments.length,
+    coverageComplete: ready.length === environments.length && !daily.some(d=>d.tokensUnknown||d.recordsUnknown),
   };
 }

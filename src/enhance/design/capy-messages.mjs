@@ -15,13 +15,14 @@ export function createCapyMessages() {
     idle:[studioText('空闲满 30 分钟', 'Idle 30 minutes'),false,'我先眯一会儿。','没新活，我去泡杯咖啡。','这么安静，我差点睡着。','有事记得叫醒我哦。','已连续空闲 30 分钟。'],
     rest:[studioText('连续运行两小时', 'Running for two hours'),false,'起来走走吧，我帮你看着。','两小时啦，活动一下肩膀。','电脑不用伸腰，你得伸。','起来伸个懒腰吧！','已连续运行两小时，建议休息。'],
   };
-  const prefs={voice:0,quiet:false,sound:false,sounds:{wait:false,fail:false,done:false},minSeconds:15,muteUntil:0,cooldown:30,types:{},lines:{}};
+  const prefs={voice:0,quiet:false,sound:false,tones:{wait:0,fail:0,done:0},sounds:{wait:false,fail:false,done:false},minSeconds:15,muteUntil:0,cooldown:30,types:{},lines:{}};
   const allowed=[0,15,30,60,300];
   for(const [key,row] of Object.entries(library))prefs.types[key]=row[1];
   const storage='t3code-enhance:capy-messages-v1';
   function restore(saved){
     if(!saved)return;
     if(Number.isInteger(saved.voice)&&personalities[saved.voice])prefs.voice=saved.voice;
+    for(const k of Object.keys(prefs.tones))if([0,1,2].includes(saved.tones?.[k]))prefs.tones[k]=saved.tones[k];
     if(allowed.includes(saved.cooldown))prefs.cooldown=saved.cooldown;
     prefs.quiet=saved.quiet===true;
     prefs.sound=saved.sound===true;
@@ -79,7 +80,7 @@ export function createCapyMessages() {
     }
     if(usage&&usage.threadKey===owner){
       if(Number.isFinite(usage.contextRate)){
-        const high=usage.contextRate>=.8;
+        const high=usage.contextRate>=(extra.contextLimit??80)/100;
         if(high&&pressure===false)events.push('context');
         pressure=high;
       }
@@ -113,7 +114,7 @@ export function createCapyMessages() {
       const urgent = eligible[0], summary = eligible.length > 1;
       const category = {wait:studioText('等待处理','Needs attention'),fail:studioText('失败','Failed'),done:studioText('已完成','Completed')};
       const text = summary ? eligible.length + studioText(' 条提醒 · ',' alerts · ') + category[urgent.event] : line(urgent.event,urgent.duration);
-      return {id:++sequence,text,until:now+5800,sound:prefs.sounds[urgent.event],event:urgent.event,
+      return {id:++sequence,text,until:now+5800,tone:prefs.tones[urgent.event],sound:prefs.sounds[urgent.event],event:urgent.event,
         target:summary ? 'inbox' : urgent.key, record:summary ? null : urgent.id};
     }
     if(!continuous)return null;
@@ -121,7 +122,8 @@ export function createCapyMessages() {
       now-(cool.get(JSON.stringify([owner,k]))??-Infinity)>=prefs.cooldown*1000);
     if(!event)return null;
     cool.set(event,now);
-    const text=line(event,time??extra.duration);
+    const text=event==='context'&&extra.contextLimit&&extra.contextLimit!==80 ?
+      studioText('上下文已达 ','Context reached ')+extra.contextLimit+'%' : line(event,time??extra.duration);
     return text?{id:++sequence,text,until:now+5800,sound:prefs.sounds[event]??prefs.sound,target:owner,event}:null;
   }
   function settings(parent,make,clear){
@@ -152,7 +154,10 @@ export function createCapyMessages() {
     select(studioText('性格', 'Personality'),personalities,prefs.voice,v=>{prefs.voice=+v;refresh();});
     select(studioText('同类冷却', 'Cooldown'),Object.fromEntries(allowed.map(v=>[v,v?v+' 秒':studioText('无冷却', 'None')])),prefs.cooldown,v=>prefs.cooldown=+v);
     toggle(studioText('免打扰', 'Do not disturb'),prefs,'quiet');select(studioText('完成提醒最短秒数','Minimum duration (s)'),allowed.map(String).reduce((map,v)=>({...map,[v]:v}),{}),prefs.minSeconds,v=>prefs.minSeconds=+v);
-    for(const event of ['wait','fail','done'])toggle(library[event][0]+studioText('提示音',' sound'),prefs.sounds,event);
+    for(const kind of ['wait','fail','done']){
+      toggle(library[kind][0]+studioText('提示音',' sound'),prefs.sounds,kind);
+      select(library[kind][0],[studioText('清脆','Chime'),studioText('低音','Low'),studioText('高音','High')],prefs.tones[kind],v=>prefs.tones[kind]=+v);
+    }
     const mute=make('button','','entry');
     mute.type='button';
     const refreshMute=()=>mute.textContent=prefs.muteUntil>Date.now()?studioText('取消静音','Unmute'):studioText('静音 30 分钟','Mute 30 min');

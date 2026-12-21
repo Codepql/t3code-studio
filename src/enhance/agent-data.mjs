@@ -62,7 +62,7 @@ export function readAgentActivity(sidebar, includeTopology = false, includeRecen
       };
       if (includeRecent) {
         const run = thread.latestRun;
-        const detail = { ...row, run:thread.runtime?.activeRunId || run?.runId || run?.startedAt || null,
+        const detail = { ...row, projectId:thread.projectId, run:thread.runtime?.activeRunId || run?.runId || run?.startedAt || null,
           started:Date.parse(run?.startedAt), ended:Date.parse(run?.completedAt ?? run?.endedAt) };
         sessions.set(key, detail);
         if (status !== 'idle') recent.push(detail);

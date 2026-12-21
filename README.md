@@ -64,7 +64,13 @@ T3 Code Studio 是一款第三方桌面增强插件。安装后，照常从原�
 
 ### 方式二：使用 npx 手动安装
 
-保存工作并完全退出 T3 Code，包括系统托盘和 `t3` CLI。打开终端，先检查兼容性，通过后再安装。
+保存工作并完全退出 T3 Code，包括系统托盘和 `t3` CLI。打开终端，运行下面的命令。Studio 会识别首次安装或旧版升级，显示计划执行的操作。确认无误后输入 `y`。非交互环境下只显示状态。
+
+```sh
+npx t3code-studio@latest
+```
+
+首次安装也可以分两步执行，先检查兼容性，检查通过后再安装。
 
 ```sh
 npx t3code-studio@latest check
@@ -143,7 +149,7 @@ Studio 不上传对话、代码或账号凭据。版本检查访问 npm 公开�
 
 ## 更新与还原
 
-`status` 和 `check` 只读取安装状态。执行 `upgrade` 或 `restore` 前，请先完全退出 T3 Code。
+`status` 和 `check` 只读取安装状态。执行 `upgrade`、`rollback` 或 `restore` 前，请先完全退出 T3 Code。
 
 ```sh
 # 查看安装状态、资源路径和 SHA256
@@ -151,6 +157,12 @@ npx t3code-studio@latest status
 
 # 安装最新版本的 Studio，或在 T3 Code 官方更新后重新应用
 npx t3code-studio@latest upgrade
+
+# 检查宿主功能、备份及 Windows 文件占用
+npx t3code-studio@latest doctor
+
+# 回退到同一宿主下留有备份的上一版增强
+npx t3code-studio@latest rollback
 
 # 恢复安装前的官方资源
 npx t3code-studio@latest restore
@@ -165,6 +177,10 @@ Windows 上启用更新助手后，也可在驾驶舱底部选择 **更新并重
 **找不到 T3 Code 安装目录怎么办？**
 
 在命令末尾追加 `--install-dir "安装目录"`。如果安装时指定了 `--data-dir`，后续查询、升级和还原都要使用同一目录。
+
+**已经退出 T3 Code，为什么还提示资源被占用？**
+
+运行 `npx t3code-studio@latest doctor`。Windows 上其他程序也可能打开了 `server.asar`。如果检测到进程名和 PID，请先保存工作，正常关闭对应程序，再重试升级。未识别到占用时，请检查安装目录的写入权限。
 
 **官方更新后，驾驶舱消失了怎么办？**
 

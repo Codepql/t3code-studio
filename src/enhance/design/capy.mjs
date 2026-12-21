@@ -8,7 +8,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   const key='t3code-enhance:capy-v1';
   const sizes=[64,96,128,192,256];
   const links={follow:studioText('跟随主题', 'Theme'),fixed:studioText('固定装扮', 'Fixed'),color:studioText('只跟随颜色', 'Color only'),off:studioText('关闭联动', 'Off')};
-  const prefs={enabled:false,link:'follow',outfit:0,eggs:true,name:'卡皮 Capy',size:128,top:true,motion:true,bubble:true,
+  const prefs={enabled:false,link:'follow',outfit:0,eggs:true,name:'卡皮 Capy',size:128,opacity:100,fade:false,walk:false,nap:true,top:true,motion:true,bubble:true,
     pass:false,wheel:false,fullscreen:true,inspect:true,full:false,context:true,five:true,week:true,model:true,project:false,tokens:true,cache:true,today:false,recent:false,until:0,x:null,y:null};
   try {
     const stored=JSON.parse(localStorage.getItem(key));
@@ -18,12 +18,14 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     }
     if(typeof stored?.link==='string'&&Object.hasOwn(links,stored.link))prefs.link=stored.link;
     if([0,1,2].includes(stored?.outfit))prefs.outfit=stored.outfit;
+    if(Number.isFinite(stored?.opacity)) prefs.opacity=Math.max(15,Math.min(100,stored.opacity));
     if(sizes.includes(stored?.size))prefs.size=stored.size;
     if(typeof stored?.name==='string')prefs.name=stored.name.slice(0,18);
   }catch{}
   const save=()=>{try{localStorage.setItem(key,JSON.stringify(prefs));}catch{}};
   const menu=make('div'), summary=make('strong'),head=make('div','','pet-head');
   menu.style.cssText='font-size:12px;padding:4px';
+  summary.setAttribute('role','status');
   head.append(summary);menu.append(head);container.append(menu);
   const row=make('div','','choices');
   const name=make('input');name.value=prefs.name;name.maxLength=18;name.setAttribute('aria-label',studioText('宠物名字', 'Name'));
@@ -189,7 +191,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     const now=Date.now();
     peek=now+800;coffee=0;scheduleCoffee(now);
   }
-  const switches={enabled:studioText('启用桌宠', 'Enable pet'),inspect:studioText('点击查看', 'Click for details'),top:studioText('置顶', 'On top'),motion:studioText('动画', 'Motion'),bubble:studioText('消息气泡', 'Bubbles'),pass:studioText('鼠标穿透', 'Click through'),wheel:studioText('滚轮缩放', 'Wheel zoom'),fullscreen:studioText('全屏隐藏', 'Hide in fullscreen')};
+  const switches={fade:studioText('悬停淡化','Fade on hover'),walk:studioText('闲时散步','Idle stroll'),nap:studioText('闲时趴睡','Idle nap'),enabled:studioText('启用桌宠', 'Enable pet'),inspect:studioText('点击查看', 'Click for details'),top:studioText('置顶', 'On top'),motion:studioText('动画', 'Motion'),bubble:studioText('消息气泡', 'Bubbles'),pass:studioText('鼠标穿透', 'Click through'),wheel:studioText('滚轮缩放', 'Wheel zoom'),fullscreen:studioText('全屏隐藏', 'Hide in fullscreen')};
   const monitor=createCapyMonitor();
   let snapshot,staleTimer,pinned=false,contextMenu=false;
   const options=make('details');
@@ -199,12 +201,17 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   const buttons={};
   for(const [k,label] of Object.entries(metrics))buttons[k]=add(fields,label,k);
   let native=false,hidden=false,disposed=false,timeout,click,animation,drag,pose=0,lastPhase,started=Date.now(),celebrate=0,love=0;
-  const host=make('div');host.style.cssText='position:fixed;z-index:2147483646;touch-action:none';
+  const host=make('div');host.style.cssText='position:fixed;z-index:2147483647;touch-action:none';
   const root=host.attachShadow({mode:'open'});
   root.innerHTML=`<style>
     button{cursor:pointer;font:13px system-ui;color:#fff5f0;background:#29233e;border:none;padding:7px;border-radius:8px}
     button:hover{background:#554579}
     .pet{display:block;padding:0;background-color:transparent!important;touch-action:none;image-rendering:pixelated}
+    .pet[data-fade]:hover:not(:focus-visible){opacity:.23!important}
+    @media(prefers-reduced-motion:no-preference){
+      .pet[data-walk]:not(:hover):not(:focus){animation:stroll 9s ease-in-out infinite}
+      @keyframes stroll{0%,60%,100%{translate:0}80%{translate:var(--step) -2px}}
+    }
     aside{position:absolute;box-sizing:border-box;width:min(320px,96vw);max-height:92vh;overflow:auto;padding:16px;background:linear-gradient(140deg,#29223af7,#101122fa);backdrop-filter:blur(18px);
       color:#f8f3ff;font:13px/1.7 system-ui;border:1px solid #927fe8;border-radius:15px;box-shadow:0 8px 24px #17132f55}
     aside button{margin:2px}strong{display:block;overflow-wrap:anywhere}
@@ -264,7 +271,7 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
         const tone=chime.createOscillator(),gain=chime.createGain();
         gain.gain.setValueAtTime(.035,chime.currentTime);
         gain.gain.exponentialRampToValueAtTime(.0001,chime.currentTime+.22);
-        tone.frequency.value=784;tone.connect(gain);gain.connect(chime.destination);
+        tone.frequency.value=[784,523,988][next.tone]??784;tone.connect(gain);gain.connect(chime.destination);
         tone.start();tone.stop(chime.currentTime+.24);
       }catch{}
     }
@@ -317,7 +324,22 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     if(prefs.motion&&!still())animation=setTimeout(display,tick);
     else animation=null;
   }
+  let failedDesktop=false;
+  let placement=0;
+  const alpha=make('input'), level=make('output'), opacityRow=make('label',studioText('桌宠不透明度 ','Pet opacity '));
+  Object.assign(alpha,{type:'range',min:'15',max:'100',value:String(prefs.opacity)});
+  alpha.oninput=()=>{prefs.opacity=Number(alpha.value);paintOpacity();};
+  alpha.onchange=save;
+  function paintOpacity(){
+    level.textContent=prefs.opacity+'%';
+    pet.style.opacity=String(prefs.opacity/100);
+    pet.toggleAttribute('data-fade',prefs.fade);
+  }
+  opacityRow.append(alpha,level);
+  add(opacityRow,studioText('恢复默认','Default'),'opaque');
+  behavior.append(opacityRow);
   function sync(){
+    paintOpacity();
     dress();
     if(quiet()||prefs.pass){clearMessage();pet.title='';}
     listen(prefs.enabled&&!native);
@@ -327,26 +349,44 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     if(!prefs.enabled||native){clearTimeout(click);click=drag=null;}
     for(const k in buttons)buttons[k].setAttribute('aria-pressed',String(prefs[k]));
     size.value=String(prefs.size);
-    summary.textContent=prefs.name+(prefs.enabled?(native?studioText(' · 桌面模式', ' · Desktop'):studioText(' · 应用内', ' · In app')):studioText(' · 未开启', ' · Off'));
+    const state = !prefs.enabled ? studioText('未开启','Off') :
+      hidden ? studioText('已隐藏','Hidden') : prefs.until>Date.now() ? studioText('休息中','Resting') :
+      prefs.fullscreen && document.fullscreenElement ? studioText('全屏隐藏','Hidden in fullscreen') :
+      native ? studioText('已开启 · 桌面模式','On · Desktop') :
+      desktop && failedDesktop ? studioText('已回退 · 应用内','Fallback · In app') : studioText('已开启 · 应用内','On · In app');
+    const label = prefs.name+' · '+state;
+    if (summary.textContent !== label) summary.textContent=label;
     buttons.enabled.textContent=prefs.enabled?studioText('关闭桌宠', 'Disable'):studioText('开启桌宠', 'Enable');
     clearTimeout(timeout);
     const rest=prefs.until-Date.now();
     if(prefs.enabled&&rest>0)timeout=setTimeout(()=>{prefs.until=0;save();sync();},Math.min(rest+10,1800010));
     host.hidden=hidden||rest>0||(prefs.fullscreen&&!!document.fullscreenElement);
     host.style.pointerEvents=prefs.pass?'none':'auto';
-    host.style.zIndex=prefs.top?'2147483646':'20';
+    host.style.zIndex=prefs.top?'2147483647':'20';
     pet.style.width=prefs.size+'px';pet.style.height=prefs.size*80/96+'px';
     pet.setAttribute('aria-label',prefs.name);
     if(host.hidden||prefs.pass){clearTimeout(click);click=drag=null;}
     if(!prefs.enabled||!prefs.inspect||prefs.pass||host.hidden||native)closePanel();
     if(!disposed&&prefs.enabled&&!native){
-      if(!host.isConnected)document.body.append(host);
+      if(!host.isConnected){
+        document.body.append(host);
+        if (prefs.motion && !still()) host.animate?.([{opacity:0,translate:'0 10px'},{opacity:1,translate:'0 0'}],{duration:250});
+      }
       move(prefs.x,prefs.y);display();
     }else{host.remove();clearTimeout(animation);}
   }
   function command(action){
     if(action.startsWith('focus-')){focusSession(Number(action.slice(6)));return;}
     if(disposed)return;
+    if(action==='opaque'){prefs.opacity=100;alpha.value='100';}
+    if(action==='resume'||action==='resetPosition'){
+      if(action==='resetPosition')prefs.x=prefs.y=null;
+      placement = action==='resetPosition' ? -Date.now() : Date.now();
+      hidden=false;prefs.until=0;prefs.pass=false;prefs.fullscreen=false;
+      prefs.top=true;
+      if (!prefs.enabled) {prefs.enabled=true;awaken();if(desktop)connect(true);}
+      status.textContent=studioText('已找回，已启用置顶并解除穿透与全屏隐藏。','Located. On top, click-through and fullscreen hiding disabled.');
+    }
     if(action==='pin'){pinned=!pinned;return;}
     if(Object.hasOwn(metrics,action)){
       prefs[action]=!prefs[action];snapshot=null;refresh();save();sync();
@@ -371,7 +411,11 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     else if(action==='off'||action==='bar'||action==='round'||action==='enabled'){
       prefs.enabled=action==='enabled'&&!prefs.enabled;
       hidden=false;prefs.until=0;prefs.pass=false;
-      if(prefs.enabled)awaken();
+      failedDesktop=false;
+      if(prefs.enabled){
+        awaken();
+        status.textContent=studioText('桌宠已开启，拖动即可调整位置。','Pet enabled. Drag to reposition.');
+      } else status.textContent='';
       if(desktop)connect(prefs.enabled||action==='bar'||action==='round',action);
     }else if(Object.hasOwn(switches,action))prefs[action]=!prefs[action];
     save();sync();
@@ -382,7 +426,8 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   for(const [k,label] of Object.entries(switches))buttons[k]=add(switchesRow,label,k);
   head.append(buttons.enabled);
   row.append(buttons.inspect);
-  add(switchesRow,studioText('休息 30 分钟', 'Rest 30 min'),'rest');add(row,studioText('恢复显示与交互', 'Restore'),'resume');
+  add(switchesRow,studioText('休息 30 分钟', 'Rest 30 min'),'rest');add(row,studioText('找回桌宠','Find pet'),'resume');
+  add(row,studioText('重置位置','Reset position'),'resetPosition');
   name.onchange=()=>{prefs.name=name.value.trim()||'卡皮 Capy';name.value=prefs.name;save();sync();};
   size.onchange=()=>{prefs.size=Number(size.value);save();sync();};
   function popup(context,force=false){
@@ -456,8 +501,10 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     const active=['active','thinking','output','agents','command'].includes(phase);
     pose=message?.event==='wait'?5:message?.event==='fail'?6:phase==='failed'?6:['approval','input'].includes(phase)?5:celebrate>now?2:
       active?(count>1||phase==='agents'?4:phase==='thinking'?3:1):
-      data?.quota?.some(q=>q.remaining<=.1)?12:data?.contextRate>=.8?13:
-      now-started>180000?7:0;
+      data?.quota?.some(q=>q.remaining<=.1)?12:data?.contextRate>=(extra.contextLimit??80)/100?13:
+      prefs.nap&&prefs.motion&&!still()&&now-started>180000?7:0;
+    pet.style.setProperty('--step',host.offsetLeft>40?'-32px':'32px');
+    pet.toggleAttribute('data-walk',prefs.walk&&prefs.motion&&!still()&&phase==='idle'&&pose===0&&!drag&&panel.hidden);
     if(pose!==0||phase!=='idle'){coffee=0;scheduleCoffee(now);}
     else if(prefs.eggs&&prefs.motion&&!still()){
       if(now>=nextCoffee){coffee=now+3200;scheduleCoffee(now);}
@@ -489,6 +536,8 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
   }
   return {
     start(){awaken();sync();if(prefs.enabled&&desktop)connect(true,'enabled');},
+    get image(){return custom;},
+    setImage(value){if(validImage(value))changeImage(value);else throw Error();},
     get custom(){return prefs.enabled ? custom : '';},
     desktopSheet,
     get wantsTokens(){return prefs.enabled&&prefs.full&&prefs.tokens;},
@@ -496,11 +545,11 @@ export function createCapy({sheet,make,container,desktop,connect,dashboard,still
     get minSeconds(){return messages.minSeconds;},
     get quiet(){return prefs.enabled&&(messages.muted()||hidden||prefs.until>Date.now()||message?.sound);},
     get enabled(){return prefs.enabled;},
-    native(value){if(native!==value){clearMessage();messages.reset();}native=value;sync();},
+    native(value){failedDesktop=!value&&prefs.enabled;if(native!==value){clearMessage();messages.reset();}native=value;sync();},
     command,sample,
     packet(){
       if(!prefs.enabled)return '';
-      return encodeURIComponent(JSON.stringify({...look,custom:Boolean(custom),eggs:prefs.eggs,message:quiet()||!message?null:{id:message.id,text:message.text,sound:message.sound,until:message.until},snapshot,pose,size:prefs.size,name:prefs.name,pass:prefs.pass,top:prefs.top,
+      return encodeURIComponent(JSON.stringify({...look,placement,opacity:prefs.opacity,fade:prefs.fade,walk:prefs.walk&&lastPhase==='idle',custom:Boolean(custom),eggs:prefs.eggs,message:quiet()||!message?null:{id:message.id,text:message.text,sound:message.sound,tone:message.tone,until:message.until},snapshot,pose,size:prefs.size,name:prefs.name,pass:prefs.pass,top:prefs.top,
         motion:prefs.motion&&!still(),bubble:!quiet(),inspect:prefs.inspect,wheel:prefs.wheel,
         hidden:hidden||prefs.until>Date.now(),fullscreen:prefs.fullscreen}));
     },

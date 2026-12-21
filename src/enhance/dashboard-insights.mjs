@@ -1,7 +1,7 @@
 import { studioText } from './overlay.mjs';
 
-export function usageWarning(value) {
-  if (value?.contextRate >= .8) return studioText('上下文已用至少 80%，建议开新会话。','Context above 80%. Consider a new session.');
+export function usageWarning(value, limit = 80) {
+  if (value?.contextRate >= limit/100) return studioText('上下文已用至少 '+limit+'%，建议开新会话。','Context above '+limit+'%. Consider a new session.');
   const turns = value?.history?.slice(-6) ?? [];
   if (turns.length >= 4 && turns.every(t => !t.partial && Number.isFinite(t.input) && Number.isFinite(t.output))) {
     const totals = turns.map(t => t.input + t.output);

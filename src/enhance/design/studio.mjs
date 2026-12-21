@@ -51,5 +51,5 @@ export function createStudio() {
     } finally { bitmap.close(); }
   }
 
-  return {upload,readable};
+  return {upload,readable,dimensions};
 }

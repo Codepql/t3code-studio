@@ -105,13 +105,17 @@ export async function serveUpdates(config,tintCapy) {
           typeof options.name!=='string'||options.name.length>18)throw Error();
         pet={size:options.size,pose:options.pose,name:encodeURIComponent(options.name)};
         pet.outfit=[0,1,2].includes(options.outfit)?options.outfit:0;
+        pet.opacity=Number.isInteger(options.opacity)&&options.opacity>=15&&options.opacity<=100?options.opacity:100;
+        pet.fade=options.fade===true;
+        pet.walk=options.walk===true;
+        pet.placement=Number.isSafeInteger(options.placement)?options.placement:0;
         pet.custom=options.custom===true;
         pet.eggs=options.eggs===true;
         pet.tint=typeof options.tint==='string'&&/^#[0-9a-f]{6}$/i.test(options.tint)?options.tint:'';
         const m=options.message;
         if(m && Number.isSafeInteger(m.id)&&m.id>0&&Number.isSafeInteger(m.until)&&
           m.until>Date.now()&&m.until<=Date.now()+6000&&typeof m.text==='string'&&m.text.length<=110){
-          pet.message={id:m.id,until:m.until,text:encodeURIComponent(m.text),sound:m.sound===true};
+          pet.message={tone:[1,2].includes(m.tone)?m.tone:0,id:m.id,until:m.until,text:encodeURIComponent(m.text),sound:m.sound===true};
         }
         const snap=options.snapshot;
         if(snap?.version===1 && Number.isSafeInteger(snap.session) && snap.session>=0 &&
@@ -172,8 +176,35 @@ export async function serveUpdates(config,tintCapy) {
     }
     res.writeHead(204).end();
   }
+  // Only the installed path and backup named by our own record can be inspected.
+  // No user-provided paths or file contents cross this local endpoint.
+  let checking = false;
+  async function diagnose() {
+    const { join, resolve } = await import('node:path');
+    const { readFile } = await import('node:fs/promises');
+    const { createReadStream } = await import('node:fs');
+    const { execFile } = await import('node:child_process');
+    const target = join(install, 'resources', 'server.asar');
+    const owners = new Promise(resolveOwners => {
+      execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',config.ownerQueryScript],{
+        windowsHide:true,encoding:'utf8',timeout:8000,
+        env:{...process.env,STUDIO_RESOURCE:target},
+      },(error,output)=>resolveOwners(error ? null : output.trim().split(/\r?\n/).filter(Boolean)));
+    });
+    let backup = false;
+    try {
+      const state = JSON.parse(await readFile(join(data,'state.json'),'utf8'));
+      const sha = state.originalSha256;
+      if (resolve(state.target).toLowerCase() === resolve(target).toLowerCase() && /^[a-f0-9]{64}$/.test(sha)) {
+        const digest = createHash('sha256');
+        for await (const chunk of createReadStream(join(data,'backups',sha+'.server.asar'))) digest.update(chunk);
+        backup = digest.digest('hex') === sha;
+      }
+    } catch { /* A missing or unreadable backup cannot be verified. */ }
+    return {backup,owners:await owners};
+  }
   const server = createServer((req, res) => {
-    if (req.headers.host !== '127.0.0.1:' + port || !['/update','/monitor'].includes(req.url) ||
+    if (req.headers.host !== '127.0.0.1:' + port || !['/update','/monitor','/diagnose'].includes(req.url) ||
         (req.headers.origin && req.headers.origin !== origin)) {
       res.writeHead(403).end();
       return;
@@ -184,6 +215,14 @@ export async function serveUpdates(config,tintCapy) {
       'Content-Type, X-T3ZH-Key, X-T3ZH-Lang, X-T3ZH-Version, X-T3ZH-Monitor, X-T3ZH-Action, X-T3ZH-Phase, X-T3ZH-Active, X-T3ZH-Elapsed, X-T3ZH-Style, X-T3ZH-Pet');
     res.setHeader('Access-Control-Expose-Headers','X-T3ZH-Pet');
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
+    if (req.url === '/diagnose') {
+      if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-t3zh-key'] !== token ||
+          !config.ownerQueryScript || busy || checking) return res.writeHead(403).end();
+      checking = true;
+      diagnose().then(result => res.writeHead(200, {'Content-Type':'application/json','Cache-Control':'no-store'})
+        .end(JSON.stringify(result))).catch(() => res.writeHead(503).end()).finally(() => { checking = false; });
+      return;
+    }
     if (req.url === '/monitor') {
       if (req.method !== 'POST' || req.headers['x-t3zh-key'] !== token || busy) return res.writeHead(403).end();
       return monitorRequest(req,res).catch(() => {

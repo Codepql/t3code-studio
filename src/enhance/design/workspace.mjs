@@ -1,3 +1,5 @@
+import { createThemeSchedule } from './theme-schedule.mjs';
+import { createWatermarkEditor } from './watermark-editor.mjs';
 import { createCards, createBackground, workspaceHTML, workspaceCSS, keepsakeHTML, watermarkHTML } from '../renderer-parts.mjs';
 import { studioText } from '../overlay.mjs';
 import { createWorkspaceTools } from './workspace-tools.mjs';
@@ -24,7 +26,7 @@ export function createWorkspace(appearance, artwork = []) {
     version: 1, template: 'orbit', enabled: false, keepBackground: true, motion: true,
     layers: { stars: true, planet: true }, cards: [], title: '', subtitle: '',
   };
-  const read = () => appearance.value.workspace ?? defaults;
+  const read = () => schedule.effective(appearance.value.workspace ?? defaults);
   const host = document.createElement('section');
   host.id = 't3code-dream-space';
   host.setAttribute('aria-label', studioText('梦幻工作空间', 'Workspace'));
@@ -36,6 +38,7 @@ export function createWorkspace(appearance, artwork = []) {
   // Keep one continuous canvas behind the shell even when switching threads
   // temporarily unmounts the composer. Only clear the host's layout surfaces.
   const backdrop = document.createElement('style');
+  let lowPower=false;
   let current, props, decorated, lastValue, lastMinute;
   const tools=createWorkspaceTools();
   const icons=[
@@ -103,15 +106,14 @@ export function createWorkspace(appearance, artwork = []) {
   try {
     const raw = localStorage.getItem(wmKey);
     const saved = raw == null ? NaN : Number(raw);
-    if (wmLevels.includes(saved)) wmAlpha = saved;
+    if (Number.isInteger(saved) && saved>=0 && saved<=100) wmAlpha = saved;
   } catch {}
   keepsake.toggleAttribute('folded', keepFolded);
-  function syncWatermarkAlpha() {
-    watermark.style.setProperty('--wm-alpha', String(wmAlpha / 100));
-    watermark.hidden = wmAlpha === 0;
-    keepShadow.querySelector('.alpha').textContent = wmAlpha === 0 ? studioText('关','Off') : wmAlpha + '%';
-  }
-  syncWatermarkAlpha();
+  const layoutEditor=createWatermarkEditor(watermark,wmShadow.querySelector('img'),wmAlpha,value=>{
+    wmAlpha=value;
+    keepShadow.querySelector('.alpha').textContent=value===0?studioText('关','Off'):value+'%';
+  });
+  layoutEditor.paint();
   function toggleKeepsake() {
     keepFolded = !keepFolded;
     keepsake.toggleAttribute('folded', keepFolded);
@@ -120,7 +122,7 @@ export function createWorkspace(appearance, artwork = []) {
   keepShadow.querySelector('.alpha').onclick = event => {
     event.stopPropagation();
     wmAlpha = wmLevels[(wmLevels.indexOf(wmAlpha) + 1) % wmLevels.length];
-    syncWatermarkAlpha();
+    layoutEditor.quick(wmAlpha);
     try { localStorage.setItem(wmKey, String(wmAlpha)); } catch {}
   };
   keepShadow.querySelector('.card').onclick = toggleKeepsake;
@@ -151,7 +153,7 @@ export function createWorkspace(appearance, artwork = []) {
     watermark.setAttribute('skin', config.template);
     watermark.toggleAttribute('dark', dark);
     watermark.toggleAttribute('portrait', isPortrait);
-    syncWatermarkAlpha();
+
     const img = keepShadow.querySelector('img');
     if (img.getAttribute('src') !== hero) img.src = hero;
     const wmImg = wmShadow.querySelector('img');
@@ -178,6 +180,7 @@ export function createWorkspace(appearance, artwork = []) {
   }
   const catalog = new Map(artwork.map(t => [t.id,t]));
   catalog.set('custom',{id:'custom',label:studioText('自定义', 'Custom'),base:'#222342'});
+  const schedule=createThemeSchedule(catalog,defaults);
   const updateText = createCards(() => current, host, expand, read, catalog, tools, icons);
   const syncBackground = createBackground(read, studio, backdrop, catalog);
   const fx = select('.fx');
@@ -199,7 +202,7 @@ export function createWorkspace(appearance, artwork = []) {
   function paint(config, target = host) {
     const select = q=>target.shadowRoot.querySelector(q);
     const fx=select('.fx');
-    target.toggleAttribute('paused',document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches);
+    target.toggleAttribute('paused',lowPower || document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches);
     const previous=target.dataset.template;
     if(previous!==config.template){
       target.dataset.template=config.template;
@@ -246,6 +249,9 @@ export function createWorkspace(appearance, artwork = []) {
   function update(form, composer) {
     current = form;
     props = composer;
+    if(schedule.tick(composer)){
+      lastValue=null;syncBackground();controls.forEach(refresh=>refresh());
+    }
     const config = read();
     const hasMessages = Boolean(composer?.activeThreadRuns?.length || composer?.activeThread?.messages?.length);
     const draft = composer?.routeKind === 'draft' && composer.draftId && !hasMessages;
@@ -300,6 +306,7 @@ export function createWorkspace(appearance, artwork = []) {
   let pendingUpload;
   const uploads = new Map();
   function resetDrafts() {
+    layoutEditor.cancel();
     uploads.clear();
     pendingUpload = null;
   }
@@ -318,12 +325,15 @@ export function createWorkspace(appearance, artwork = []) {
     const note = make('div');
     note.setAttribute('role','status');
     container.append(gallery,editor);
+    layoutEditor.mount(container,make);
+    schedule.mount(container,make);
     function change(changes) {
       preview({ ...appearance.value, workspace:{ ...read(), ...changes } });
     }
     function choose(template, copy) {
-      const old = read();
-      if (!copy && old.enabled && template === old.template) return;
+      const old = appearance.value.workspace ?? defaults;
+      schedule.manual(true);
+      if (!copy && old.enabled && template === old.template) { update(current,props);return; }
       resetDrafts();
       note.textContent = '';
       const { copies, custom, ...active } = old;
@@ -432,13 +442,25 @@ export function createWorkspace(appearance, artwork = []) {
     editor.append(note);
   }
   return {
-    visibility(){ host.toggleAttribute('paused',document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches); },
+    visibility(low=false){lowPower=low;host.toggleAttribute('paused',low || document.hidden || !document.hasFocus() || matchMedia("(prefers-reduced-motion: reduce)").matches); },
     savedLook(){
-      const space=appearance.saved?.workspace;
+      const space=schedule.effective(appearance.saved?.workspace??defaults);
       return {space,template:catalog.get(space?.template)};
     },
-    settings, update,
-    resetDrafts,
+    currentSpace(){
+      const {copies,custom,shortcuts,nickname,signature,cards,...visual}=read();
+      return visual;
+    },
+    thumbnail(space){return space.hero||space.bg||catalog.get(space.template)?.thumb;},
+    useAsset(kind,value){
+      const old=read();
+      const next=kind==='theme'?value:{...old,template:'custom',[kind]:value,layers:{...old.layers,planet:true}};
+      schedule.manual(true);
+      appearance.preview({...appearance.value,workspace:{...next,enabled:true,keepBackground:true,copies:old.copies,
+        shortcuts:old.shortcuts,nickname:old.nickname,signature:old.signature}});
+    },
+    settings, update, commitLayout:layoutEditor.commit,
+    resetDrafts, clearManual(){schedule.manual(false);},
     get pendingUpload() { return pendingUpload; },
     sync() { controls.forEach(refresh => refresh()); syncBackground(); update(current,props); },
     dispose() { thumbnails?.disconnect(); resetDrafts(); backdrop.remove(); detach(); current = props = null; },

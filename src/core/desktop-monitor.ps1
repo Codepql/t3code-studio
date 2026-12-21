@@ -469,7 +469,10 @@ function Show-Message($blocked) {
     $script:seenMessage=$msg.id
     $words.Text=[Uri]::UnescapeDataString($msg.text)
     $speech.IsOpen=$true
-    if ($msg.sound) { [System.Media.SystemSounds]::Asterisk.Play() }
+    if ($msg.sound) {
+        $sound=@([System.Media.SystemSounds]::Asterisk,[System.Media.SystemSounds]::Hand,[System.Media.SystemSounds]::Exclamation)
+        $sound[[int]$msg.tone].Play()
+    }
 }
 $petMenu=[Windows.Controls.ContextMenu]::new()
 $petImage.ContextMenu=$petMenu
@@ -584,6 +587,17 @@ function Set-Pet($packet) {
     $window.Width=$script:pet.size
     $window.Height=$script:pet.size*80/96
     $window.Topmost=$script:pet.top
+    if ($script:pet.placement -and $script:placement -ne $script:pet.placement) {
+        $script:placement=$script:pet.placement
+        $window.WindowState='Normal'
+        if ($script:placement -lt 0) {
+            $script:anchor=[T3WindowPlacement+Rect]::new()
+            $window.Left=32
+            $window.Top=40
+        }
+        Ensure-Visible -persist
+        $window.Activate() | Out-Null
+    }
     $label=[Uri]::UnescapeDataString($script:pet.name)
     $countText=if ($script:pet.snapshot.known) { $packet.active } else { '—' }
     $petReading.Text="$label   ·   $($status.Text)  `n$elapsed · $countText 个活动会话"
@@ -598,9 +612,14 @@ function Draw-Pet($stale) {
     Show-Message ($stale -or $hidden -or $opt.pass -or !$opt.bubble)
     if ($hidden -or $opt.pass) { $petPopup.IsOpen=$false }
     if ($hidden) { $window.Opacity=0; $timer.Interval=[TimeSpan]::FromMilliseconds(400); return }
-    $window.Opacity=1
+    $window.Opacity=if ($opt.fade -and $petImage.IsMouseOver) {0.23} else {$opt.opacity/100.0}
     $now=$petClock.ElapsedMilliseconds
     $idx=[int]$opt.pose
+    $step=0
+    if ($opt.walk -and $opt.motion -and !$idx -and !$stale -and !$script:dragging -and !$petImage.IsMouseOver -and [Windows.SystemParameters]::ClientAreaAnimation) {
+        $step=8*[Math]::Sin($now/1200)
+    }
+    $petImage.RenderTransform=[Windows.Media.TranslateTransform]::new($step,0)
     if ($stale) { Update-Readings $null; $idx=14; $petReading.Text='等待同步'; $petImage.ToolTip=$null }
     elseif ($script:dragging) { $idx=10 }
     elseif ($opt.eggs -and $idx -notin 5,6 -and $now -lt $script:loveUntil) { $idx=9 }

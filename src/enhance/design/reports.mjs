@@ -317,6 +317,9 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
     frame.append(weekdays,grid);
     const report = make('p', '', 'heat-detail');
     const times = summary.daily;
+    const unavailable=day=>day.reported===false || (metric==='totalTokens'?day.tokensUnknown:day.recordsUnknown);
+    const coverage=make('p','','footnote');
+    report.setAttribute('aria-live','polite');
     const reported = times.filter(day => day.reported !== false);
     const dates = reported.map(day => day.day);
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -332,21 +335,28 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
       const offset = (new Date(start + 'T00:00:00Z').getUTCDay() + 6) % 7;
       grid.style.gridTemplateColumns = 'repeat(' + Math.ceil((times.length + offset) / 7) + ', 12px)';
       for (let i = 0; i < offset; i++) grid.append(make('span'));
-      const peak = Math.max(1, ...reported.map(day => day[metric]));
+      const visible=times.filter(day=>!unavailable(day));
+      coverage.textContent=studioText('可查询天数 ','Available days ')+visible.length+'/'+times.length+
+        studioText(' · 已上报零值 ',' · Reported zero ')+visible.filter(day=>day[metric]===0).length;
+      const peak = Math.max(1,...visible.map(day=>day[metric]));
       const buttons = [];
       function inspect(index) {
         const day = times[index];
         activeDay = day.day;
-        report.textContent = day.day + ' · ' + (day.reported === false
-          ? studioText('无返回记录', 'Missing')
-          : integer.format(day[metric]) + ' ' + metrics[metric]);
+        const details = day.reported===false ? [studioText('无返回记录','No record returned')] : [
+          (day.tokensUnknown?'—':integer.format(day.totalTokens))+' Token',
+          (day.recordsUnknown?'—':integer.format(day.records))+studioText(' 次记录',' records'),
+          day.unpriced?studioText('定价不完整','Incomplete pricing'):studioText('预估 ','Est. ')+'$'+day.costUsd.toFixed(3),
+          studioText('缓存读取 ','Cached ')+(day.tokensUnknown?'—':integer.format(day.cached)),
+        ];
+        report.textContent=[day.day,...details].join(' · ');
       }
       for (const [index, day] of times.entries()) {
         const cell = make('button', '', 'heat-cell');
         cell.type = 'button';
         cell.tabIndex = (activeDay ?? end) === day.day ? 0 : -1;
         cell.dataset.focusKey = 'heat-' + day.day;
-        cell.dataset.level = day.reported === false ? 'missing' : day[metric] === 0 ? '0'
+        cell.dataset.level = unavailable(day) ? 'missing' : day[metric] === 0 ? '0'
           : String(Math.min(4, Math.ceil(Math.sqrt(day[metric] / peak) * 4)));
         cell.setAttribute('aria-label', day.day + ' ' + (cell.dataset.level === 'missing' ? studioText('无返回记录', 'Missing') : integer.format(day[metric]) + ' ' + metrics[metric]));
         cell.onpointerenter = () => { inspect(index); };
@@ -379,7 +389,7 @@ export function createInsightReports(make, integer, showPoster, motion = () => t
     draw();
     const legend = make('p',studioText('空格表示未返回记录，深色表示数值较高。', 'Blanks are missing. Darker cells indicate higher usage.'),'footnote');
     const period = make('p', start && end ? start + studioText(' 至 ', ' to ') + end + ' · ' + timeZone + ' · ' + gap + studioText(' 天未返回记录', ' missing days') : '', 'footnote');
-    card.append(title, options, frame, report, legend, period);
+    card.append(title, options, coverage, frame, report, legend, period);
 
     const recap = make('section', '', 'bento-card usage-recap');
     if (!reported.length) {

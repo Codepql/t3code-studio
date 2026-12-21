@@ -51,26 +51,31 @@ export function rebuild(original, replacements) {
 
 export const isClientAsset = ({ path, entry }) => path.startsWith('apps/server/dist/client/assets/') && path.endsWith('.js') && !entry.unpacked && !entry.link;
 
+export function clientEntry(a,clients=a.entries.filter(isClientAsset)) {
+  let entryPath = null;
+  const htmlEntry = a.entries.find(item => item.path === 'apps/server/dist/client/index.html' && !item.entry.unpacked && !item.entry.link);
+  if (htmlEntry) {
+    const html = a.read(htmlEntry.path).toString('utf8');
+    const match = html.match(/src=["']\/?assets\/(index-[A-Za-z0-9_-]+\.js)["']/);
+    if (match) {
+      const candidate = 'apps/server/dist/client/assets/' + match[1];
+      if (clients.some(item => item.path === candidate)) entryPath = candidate;
+    }
+  }
+  if (!entryPath) {
+    const indexAssets = clients.filter(item => /\/index-[A-Za-z0-9_-]+\.js$/.test(item.path));
+    if (indexAssets.length === 1) entryPath = indexAssets[0].path;
+  }
+  return entryPath;
+}
+
 export function injectArchive(buffer, { enhanceScript, updateScript }) {
   const a = archive(buffer);
   const clients = a.entries.filter(isClientAsset);
   const replacements = new Map();
   let dashboardInjected = false;
   if (enhanceScript) {
-    let entryPath = null;
-    const htmlEntry = a.entries.find(item => item.path === 'apps/server/dist/client/index.html' && !item.entry.unpacked && !item.entry.link);
-    if (htmlEntry) {
-      const html = a.read(htmlEntry.path).toString('utf8');
-      const match = html.match(/src=["']\/?assets\/(index-[A-Za-z0-9_-]+\.js)["']/);
-      if (match) {
-        const candidate = 'apps/server/dist/client/assets/' + match[1];
-        if (clients.some(item => item.path === candidate)) entryPath = candidate;
-      }
-    }
-    if (!entryPath) {
-      const indexAssets = clients.filter(item => /\/index-[A-Za-z0-9_-]+\.js$/.test(item.path));
-      if (indexAssets.length === 1) entryPath = indexAssets[0].path;
-    }
+    const entryPath = clientEntry(a, clients);
     if (entryPath) {
       const current = (replacements.get(entryPath) ?? a.read(entryPath)).toString('utf8');
       const markerName = PATCH_MARKER + 'Enhance';

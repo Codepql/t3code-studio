@@ -1,9 +1,10 @@
 # 兼容矩阵与验收记录
 
-当前 Studio 版本为 `0.2.4`。各版本的验证结果独立记录。
+当前 Studio 版本为 `0.2.5`。各版本的验证结果独立记录。
 
 | 插件 | 宿主 | 资源往返 | 原生语言、快捷键、主题、更新重启 |
 | --- | --- | --- | --- |
+| Studio v0.2.5 | Windows 0.1.16，构建 `64fe9a63cd58` | 隔离副本 check、apply、upgrade、restore 通过。还原前后原件 SHA256 均为 `061ad6b147332a20af923c9a2a8f7ec97868912e6eba9c861cf58819fd82af07` | [桌面场景](plan/v0.2.5/ACCEPTANCE.md)待验收 |
 | Studio v0.2.4 | Windows 0.1.16，构建 `64fe9a63cd58` | 隔离副本 check、apply、upgrade、restore 通过，原始及还原 SHA256 均为 `061ad6b147332a20af923c9a2a8f7ec97868912e6eba9c861cf58819fd82af07` | [17 个场景](plan/v0.2.4/ACCEPTANCE.md)待验收 |
 | Studio v0.2.3 | Windows 0.1.16，构建 `64fe9a63cd58` | check、apply、upgrade、restore 通过，原始及还原 SHA256 均为 `061ad6b147332a20af923c9a2a8f7ec97868912e6eba9c861cf58819fd82af07` | 待实机验收 |
 
