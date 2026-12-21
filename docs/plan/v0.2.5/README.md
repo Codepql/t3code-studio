@@ -1,6 +1,6 @@
 # T3 Code Studio v0.2.5
 
-**开发进度 100%（16/16），待用户验收。** 四个方向在同一版本交付，分阶段跟踪。
+**开发进度 100%（16/16），GitHub 和 npm 已发布，桌面交互待用户验收。** 四个方向在同一版本交付，分阶段跟踪。
 
 [总规划](spce.md) · [进度](PROGRESS.md) · [交接](HANDOFF.md) · [决策](DECISIONS.md) · [验收](ACCEPTANCE.md) · [发布](RELEASE.md)
 
